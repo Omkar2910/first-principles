@@ -19,7 +19,7 @@ Spec for the next version of First Principles. Hand it to Claude Code one phase 
 
 ---
 
-## Phase 0: platform upgrades (do first, one weekend)
+## Phase 0: platform upgrades (done)
 
 ### 0.1 Diagram system
 
@@ -67,11 +67,11 @@ All new blocks get extracted at build time like `<Quiz>` and `<KeyTakeaways>`, s
 
 ### 0.5 Retrofit existing tracks (ongoing, one track per weekend after Phase 1 starts)
 
-Add `<ConceptFirst>` and at least one `<Diagram>`/`<StepThrough>` to each of the 131 existing lessons, in this order: foundations, data, scaling, distributed-systems, hld, backend-first-principles, then the rest. Replace `<Flow>` wherever the real shape branches or loops.
+Add `<ConceptFirst>` and at least one `<Diagram>`/`<StepThrough>` to each of the 120 lessons outside the AI track (the AI track is done), in this order: foundations, data, scaling, distributed-systems, hld, backend-first-principles, then the rest. Replace `<Flow>` wherever the real shape branches or loops.
 
 ---
 
-## Phase 1: AI Engineering & Architecture (extend `ai-native` in place)
+## Phase 1: AI Engineering & Architecture (done: `ai-native` extended in place)
 
 Rename the track to **AI Engineering & Architecture** (slug stays `ai-native`). 11 existing lessons are upgraded to template v2; 22 are new. Target: someone who can build, run and design LLM systems, and answer AI architect interview questions.
 

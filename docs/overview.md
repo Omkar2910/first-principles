@@ -19,14 +19,14 @@ First Principles takes the opposite approach. Every concept starts with **the pr
 
 ## What's in it
 
-**12 tracks · 131 lessons · 115 quizzes · 19 interactive simulators · 66 interview questions · 12 design drills**, arranged in four stages:
+**12 tracks · 153 lessons · 157 quizzes · 22 interactive simulators · 161 interview questions · 22 drills**, arranged in four stages:
 
 | Stage | Tracks |
 |---|---|
 | 1 · Foundations | Foundations (OS, networking, HTTP, TLS) · Backend from First Principles |
 | 2 · Core | Data · Scaling Building Blocks · Low-Level Design |
 | 3 · Scale | Distributed Systems · High-Level Design · Cloud & Infrastructure · Reliability & Operations · Security |
-| 4 · Beyond | AI-Native Engineering · Career Ladder |
+| 4 · Beyond | AI Engineering & Architecture · Career Ladder |
 
 An **Interview prep** section sits alongside the tracks: a question bank with model answers, timed system design and LLD drills, and one-page revision notes per track. It's built on the same lessons, so practising for interviews and learning the material reinforce each other.
 

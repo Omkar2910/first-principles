@@ -3,7 +3,7 @@ title: User guide
 description: How to get the most out of First Principles, from your first lesson to a daily review habit.
 ---
 
-First Principles is a self-paced course in backend engineering, system design, AI-native engineering and career growth. It has 12 tracks and 131 lessons. This guide covers how the platform works and how to study with it.
+First Principles is a self-paced course in backend engineering, system design, AI-native engineering and career growth. It has 12 tracks and 153 lessons. This guide covers how the platform works and how to study with it.
 
 ## The five-minute version
 
@@ -24,7 +24,7 @@ The home page shows the course as **four stages**:
 | 1 · Foundations | Foundations, Backend from First Principles | How a request travels and what every part of a backend does |
 | 2 · Core | Data, Scaling Building Blocks, Low-Level Design | Storage, the building blocks of system design, clean code |
 | 3 · Scale | Distributed Systems, High-Level Design, Cloud & Infrastructure, Reliability, Security | Designing, shipping and running systems at scale |
-| 4 · Beyond | AI-Native Engineering, Career Ladder | Building with AI and growing from junior to tech lead |
+| 4 · Beyond | AI Engineering & Architecture, Career Ladder | Building, running and designing AI systems, and growing from junior to tech lead |
 
 Later stages assume the earlier ones, but every track stands on its own. Each track card shows a progress ring (not started, in progress or complete) and how much reading it holds.
 

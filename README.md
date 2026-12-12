@@ -18,7 +18,7 @@ npm run check:links  # verify every external link in content/ and docs/
 
 ## What's inside
 
-**12 tracks · 131 lessons (~117k words) · 19 interactive simulators · 66 interview questions · 12 design drills**
+**12 tracks · 153 lessons (~155k words) · 22 interactive simulators · 161 interview questions · 22 drills (design, AI design and debugging)**
 
 | # | Track | Lessons |
 |---|---|---|
@@ -32,7 +32,7 @@ npm run check:links  # verify every external link in content/ and docs/
 | 7 | Cloud & Infrastructure: cloud basics, Linux, Docker, Kubernetes, core services, VPC networking, CI/CD, IaC, serverless & cost | 9 |
 | 8 | Reliability: availability math, observability, SLOs, deployments, overload, incidents, postmortems, capacity & chaos | 8 |
 | 9 | Security: threat modeling, web vulns, passwords/MFA, OAuth/OIDC, secrets & encryption, API security, supply chain & zero trust | 7 |
-| 10 | AI-Native Engineering: LLMs, prompting, embeddings, RAG, agents, MCP, evals, LLM system design, LLM security, coding agents, career | 11 |
+| 10 | AI Engineering & Architecture: how LLMs work, the API, choosing models, cost and latency, prompting, context engineering, embeddings, RAG, advanced retrieval, long context vs RAG, agents and agent patterns, tool design, MCP and building MCP servers, multi-agent and long-running agents, human in the loop, coding agents, spec-driven development, context for existing codebases, AI across the SDLC, evals, observability, security, guardrails and governance, Spring AI, deployment, reference architectures, design cases, the AI architect, career | 33 |
 | 11 | Career Ladder: Junior → Mid → Senior → Tech Lead/Staff, self-assessment, promotions, interviews, templates | 20 |
 
 Other features:
