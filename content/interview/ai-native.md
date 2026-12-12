@@ -955,3 +955,411 @@ Mention how you handled resistance (involving teams, showing evidence, keeping t
 
 ### Likely follow-ups
 - What was the hardest objection, and how did you respond?
+
+## What does temperature control, and when would you set it low?
+> round: concepts | level: junior | lessons: ai-native/how-llms-work | fasttrack: yes
+
+Temperature scales how random the choice of each next token is. Low temperature makes the model pick the most likely tokens, so outputs are more consistent; higher temperature spreads probability to less likely tokens, giving more varied output.
+
+Set it low for extraction, classification, structured output and anything you'll evaluate for consistency; leave it moderate for drafting and brainstorming. It doesn't make the model more truthful: a model without the facts will be consistently wrong at temperature zero. Some models and modes manage sampling themselves, so check the provider's guidance.
+
+### A strong answer covers
+- Randomness of token choice
+- Low for consistency-critical tasks
+- Not a fix for missing knowledge
+
+## Why does a chat get slower and more expensive with every turn?
+> round: concepts | level: junior | lessons: ai-native/the-llm-api | fasttrack: yes
+
+Models are stateless, so each turn resends the **whole conversation** as input. Input tokens grow every turn, and so do cost and time to first token. Eventually the history approaches the context window.
+
+Mitigations: cache the stable prefix (system prompt, tools); trim or summarise older turns; store long artifacts outside the chat and reference them; and start fresh conversations for new topics.
+
+### A strong answer covers
+- Statelessness and resending history
+- Growing input tokens and latency
+- Caching, summarising, trimming
+
+## What are structured outputs, and how do you use them safely?
+> round: concepts | level: mid | lessons: ai-native/the-llm-api, ai-native/prompting-for-engineers
+
+Structured outputs make the model return data matching a JSON schema you supply, instead of free text you parse. Where the provider supports native structured outputs, the response is constrained to the schema; otherwise you describe the schema and validate.
+
+Use them for extraction, classification and tool-like results. Still validate business rules in code (an enum value can be valid JSON but wrong), check `stop_reason` for truncation, and handle the occasional failure with a retry or fallback.
+
+### A strong answer covers
+- Schema-constrained JSON instead of parsing prose
+- Validation of business rules still needed
+- Truncation and retry handling
+
+## What is the "routing" pattern, and what can go wrong with it?
+> round: concepts | level: mid | lessons: ai-native/agent-patterns, ai-native/choosing-models
+
+A classifier (often a small, cheap model) sends each request to a specialised prompt, tool set or model: billing questions to the billing flow, hard reasoning to a larger model.
+
+Risks: misrouted requests get confident wrong answers from the wrong flow, and routing errors are invisible without logging. Mitigate with an "unsure" route to a general flow or a human, logging every routing decision, measuring routing accuracy in evals, and reviewing misroutes regularly.
+
+### A strong answer covers
+- Classify then dispatch; cost savings
+- Misrouting as the main risk
+- Fallback route, logging, evals
+
+## What is compaction, and what's the risk?
+> round: concepts | level: mid | lessons: ai-native/context-engineering
+
+When a conversation or agent history gets long, compaction **summarises it and starts a fresh window** with the summary plus the most recent turns. It restores the model's attention and keeps cost down.
+
+The risk is a **lossy summary**: a subtle user constraint, an unresolved bug or a decision's reason gets dropped, and the agent proceeds without it. Mitigate with a structured summary template (decisions and reasons, active constraints, open issues, next steps), keeping important state in files the agent rereads, and testing compaction on real long sessions.
+
+### A strong answer covers
+- Summarise and restart the window
+- Lossy summaries as the risk
+- Structured templates and external notes
+
+## What happens if you change the embedding model in a live RAG system?
+> round: scenario | level: mid | lessons: ai-native/embeddings-and-vector-search
+
+Vectors from different embedding models live in different spaces, so mixing old document vectors with new query vectors makes similarity meaningless: retrieval quietly degrades with no errors.
+
+Do it as a migration: re-embed the whole corpus into a new index with the new model, run retrieval evals on both, switch queries and documents together (blue/green indexes), and keep the old index until the new one is verified. Store the embedding model and version with each vector.
+
+### A strong answer covers
+- Incompatible vector spaces
+- Re-embed everything; blue/green indexes
+- Evals before switching
+
+## What's chunking, and how do you choose a chunking strategy?
+> round: concepts | level: junior | lessons: ai-native/rag, ai-native/advanced-retrieval | fasttrack: yes
+
+Chunking splits documents into pieces small enough to retrieve and fit in context. Bad chunks cut answers in half or mix topics, so retrieval suffers.
+
+Prefer **structure-aware** chunking (by headings, sections, functions in code) over fixed character counts; keep metadata (title, section, date, ACLs) on each chunk; use some overlap or parent-child retrieval (search small chunks, pass the larger parent section); keep table headers with rows. Then choose sizes by measuring retrieval recall, not by rule of thumb.
+
+### A strong answer covers
+- Why chunk quality matters
+- Structure-aware chunks with metadata
+- Parent-child retrieval; measuring recall
+
+## How would you keep a RAG index fresh?
+> round: concepts | level: mid | lessons: ai-native/rag, ai-native/reference-architectures
+
+Ingest from **change events** (webhooks, change data capture) rather than only periodic full rebuilds; propagate **deletions and permission changes**, not just new content; store a version and updated date per chunk and prefer newer versions at query time; and monitor **freshness** (age of the newest chunk per source, ingestion lag, failures).
+
+For sources without events, schedule incremental crawls by last-modified date. Re-run retrieval evals after big ingestion changes.
+
+### A strong answer covers
+- Event-driven ingestion including deletes and ACL changes
+- Versions and dates on chunks
+- Freshness monitoring
+
+## What does "excessive agency" mean for an AI agent?
+> round: concepts | level: mid | lessons: ai-native/llm-security, ai-native/human-in-the-loop
+
+Giving an agent more capability than its task needs: too many tools, tools that do too much (a general shell, arbitrary SQL), permissions broader than the user's, or the ability to act without approval. Any mistake or injection then has a large blast radius.
+
+Controls: least privilege (only the tools the task needs), narrow task-shaped tools, user-scoped permissions, read-only by default, approval for irreversible actions, sandboxes, and budgets.
+
+### A strong answer covers
+- Too many, too powerful or too autonomous tools
+- Least privilege and narrow tools
+- Approval, sandboxing, budgets
+
+## A tool returns an empty list when the agent passes an invalid filter. What's the problem?
+> round: debugging | level: mid | lessons: ai-native/designing-tools
+
+The model reads "no results" as a fact and confidently tells the user there's no data. Silent empties are the most misleading thing a tool can return.
+
+Fix: validate inputs and return an explicit, actionable error for invalid filters ("status must be OPEN, IN_PROGRESS or CLOSED"), and when nothing matches, say so with a suggestion ("no orders for that email; try search_customers"). Add tool-error cases to evals.
+
+### A strong answer covers
+- Silent empties mislead the model
+- Explicit errors and helpful no-match messages
+
+## What changed in the 2026-07-28 MCP specification, and why does it matter for server design?
+> round: concepts | level: senior | lessons: ai-native/mcp, ai-native/building-mcp-servers
+
+The protocol became **stateless**: there's no session handshake to rely on; every request carries its protocol version and client capabilities in its metadata, and servers must not infer context from earlier requests on the same connection. Multi-step interactions that need more input use an "input required" result the client answers by retrying; state that spans requests is passed by explicit identifiers. On the client side, elicitation remains while sampling and roots are deprecated.
+
+For server design this means MCP servers scale like ordinary stateless web services behind load balancers, and any per-conversation state must live in a shared store keyed by an ID. SDKs adopt revisions on their own schedules, so check which revision yours implements.
+
+### A strong answer covers
+- Statelessness and per-request metadata
+- Input-required results and explicit IDs
+- Scaling implications and SDK lag
+
+## A tool works in the MCP Inspector, but agents never call it. Why?
+> round: debugging | level: mid | lessons: ai-native/building-mcp-servers, ai-native/designing-tools
+
+The protocol works, so the problem is how the model sees the tool: a vague description that doesn't say when to use it, a generic name that collides with another server's tool, too many tools in the host crowding the choice, or a schema with unclear parameters.
+
+Fix: rewrite the description with when-to-use and what-it-returns, namespace the name, reduce overlapping tools, and test tool choice with real tasks and evals across the hosts you support.
+
+### A strong answer covers
+- Description, naming, crowding and schema clarity
+- Testing tool choice with real tasks
+
+## How do you stop a long-running agent from declaring a task done too early?
+> round: scenario | level: senior | lessons: ai-native/long-running-agents
+
+Define "done" up front as a structured task list with a pass/fail field per item, which agents may only flip after **end-to-end verification** (real tests, browser automation), not after reading the code. Keep the list in a structured format code can check, so items can't be quietly rewritten or deleted. Finish with an independent verification session or reviewer agent that re-tests every item.
+
+### A strong answer covers
+- Explicit, structured definition of done
+- Evidence before status changes
+- Independent final verification
+
+## What is an autonomy level, and how would you use levels in an organisation?
+> round: concepts | level: senior | lessons: ai-native/human-in-the-loop, ai-native/context-for-existing-codebases
+
+A named degree of independence for agents: explain only; suggest changes for a human to apply; act with approval for risky steps; complete tasks with a human reviewing the result; fully automated within guardrails for narrow task types.
+
+Set them **per task type and per codebase**, based on evidence: eval results, incident history, and readiness (fast tests, good context). Move up when evidence supports it, down after incidents, and make the current level visible so everyone knows what agents may do where.
+
+### A strong answer covers
+- A ladder from explain to automated
+- Per task type and codebase, evidence-based
+- Moving both up and down
+
+## What's a code knowledge graph, and when is it better than text search for agents?
+> round: concepts | level: senior | lessons: ai-native/context-for-existing-codebases, ai-native/advanced-retrieval
+
+A graph of code entities (modules, classes, methods, endpoints, tables) and relationships (calls, imports, reads, writes, exposes), generated from the code. Agents query it for **relationship questions**: "what calls this endpoint?", "which services write to this table?", "what breaks if I change this DTO?"
+
+Text search finds names; a graph answers impact and dependency questions without opening hundreds of files. Generate it in CI so it stays current, and expose it as a query tool or MCP server rather than loading it into context.
+
+### A strong answer covers
+- Entities and relationships from code
+- Impact and dependency questions
+- Generated in CI, exposed as a tool
+
+## Why can a large hand-written context file make a coding agent worse?
+> round: concepts | level: senior | lessons: ai-native/context-for-existing-codebases, ai-native/context-engineering
+
+It's loaded every session, so it costs tokens and attention on every call; much of it restates what the code already says, and it drifts out of date, so agents follow stale instructions. Evaluations of agent context files have found that large or generic ones often don't improve task success and add cost.
+
+Better: keep the always-loaded file short (build and test commands, key rules, pointers), generate structural facts from code, keep only the "why" by hand, and load deeper context on demand.
+
+### A strong answer covers
+- Cost, attention and staleness
+- Generated facts, curated why, on-demand loading
+
+## How do you version and roll back prompts in production?
+> round: concepts | level: mid | lessons: ai-native/prompting-for-engineers, ai-native/deploying-llm-apps
+
+Store prompts in version control (or a prompt registry), give each a version, deploy them through the same pipeline as code, and log the prompt version on every request. Gate changes with evals in CI; roll out gradually (a share of traffic first) and compare quality, cost and latency by version.
+
+Rollback is switching the active version by configuration, without a code deploy. Keep model ID and tool set versions alongside, since a "prompt" only behaves the same with the same model and tools.
+
+### A strong answer covers
+- Versioned prompts deployed like code
+- Evals and gradual rollout
+- Config-based rollback; model and tools versioned together
+
+## How would you cut the cost of an LLM feature without hurting quality?
+> round: scenario | level: mid | lessons: ai-native/cost-and-latency-engineering, ai-native/choosing-models | fasttrack: yes
+
+Measure first: cost per request and per successful task, broken down by input, output and cached tokens. Then the usual levers: **cache** the stable prefix; **trim context** (fewer, reranked chunks, compacted history, fewer tool definitions); **route** simple requests to a smaller model; cap output length; use **batch** APIs for offline work; cache whole responses where repeats are common. Verify every change with evals so quality is held.
+
+### A strong answer covers
+- Measuring cost per task first
+- Caching, context trimming, routing, output caps, batch
+- Evals to hold quality
+
+## How would you reduce perceived latency in an AI chat feature?
+> round: scenario | level: mid | lessons: ai-native/cost-and-latency-engineering, ai-native/llm-apps-in-java
+
+**Stream** the response so text appears immediately; shorten the input (caching helps time to first token too); use a faster model for simple turns; run independent steps (retrieval, classification) in parallel; avoid sequential chains where one call would do; show progress for tool calls. Make sure proxies don't buffer streaming responses. Measure time to first token and p95 total time, not just averages.
+
+### A strong answer covers
+- Streaming and time to first token
+- Smaller inputs and models, parallel steps
+- Buffering pitfalls and the right metrics
+
+## What would you include in an AI feature's production runbook?
+> round: concepts | level: senior | lessons: ai-native/deploying-llm-apps, ai-native/observability-for-llm-apps
+
+What to do when: the **provider is down or rate-limiting** (check status, confirm fallback engaged, degrade gracefully, communicate); **costs spike** (find the feature or tenant, check for loops or retries, apply quotas); **quality drops** (compare by prompt, model and index version, roll back, check retrieval freshness); a **guardrail incident or data leak** is reported (contain, preserve traces, notify security). Include dashboards, owners, rollback commands and escalation contacts.
+
+### A strong answer covers
+- Outage, cost spike, quality drop, safety incident scenarios
+- Dashboards, rollback, owners, escalation
+
+## What is a context window, and what happens when you exceed it?
+> round: concepts | level: junior | lessons: ai-native/how-llms-work, ai-native/context-engineering | fasttrack: yes
+
+The context window is the maximum number of tokens a model can consider at once: system prompt, tools, history, documents and its own reply together. Exceed it and the API rejects the request (or your framework silently truncates history). Long before the limit, quality can drop as important facts get buried. Count tokens before sending, trim or summarise history, and retrieve only what's needed.
+
+### A strong answer covers
+- Everything shares one window, including the reply
+- Hard failure at the limit, quality loss before it
+- Counting, trimming, retrieving
+
+## What's the difference between fine-tuning, RAG and prompting?
+> round: concepts | level: mid | lessons: ai-native/rag, ai-native/prompting-for-engineers | fasttrack: yes
+
+**Prompting** changes instructions and examples per call: cheapest and fastest to iterate. **RAG** adds external knowledge at query time: the answer for private, current or large knowledge, with citations and permissions. **Fine-tuning** changes the model's weights with training examples: useful for consistent style, format or narrow task behavior at scale, but poor for injecting facts that change, slower to iterate, and adds an artifact to maintain.
+
+Usual order: prompt well, add retrieval for knowledge, consider fine-tuning only when evals show a gap the others can't close.
+
+### A strong answer covers
+- What each changes and costs
+- RAG for knowledge, fine-tuning for behavior
+- The usual order of escalation
+
+## Two of your agent's tools have similar names and it keeps choosing the wrong one. What do you change?
+> round: debugging | level: junior | lessons: ai-native/designing-tools
+
+Namespace and rename them so the difference is obvious (`docs_search` vs `tickets_search`), rewrite each description to say exactly when to use it and when to use the other, merge them if they overlap, and add tool-choice cases to the eval set to confirm the fix.
+
+### A strong answer covers
+- Clear names and descriptions that contrast the tools
+- Merging overlaps; evals for tool choice
+
+## What does a reviewer look for in agent-written code?
+> round: concepts | level: mid | lessons: ai-native/working-with-coding-agents | fasttrack: yes
+
+Correctness against the spec and acceptance scenarios; tests that are meaningful and weren't weakened; edge cases and error handling; security (input validation, authorization, secrets, injection); unnecessary changes or scope creep; consistency with the codebase's patterns; performance traps (N+1 queries, unbounded loads); and whether the author (human) can explain every change. Small PRs make all of this possible.
+
+### A strong answer covers
+- Spec conformance and honest tests
+- Security, scope, consistency, performance
+- Small PRs and explainability
+
+## How would you run evals in CI for an LLM feature?
+> round: concepts | level: mid | lessons: ai-native/evals
+
+Keep a versioned dataset in the repo; on every change to prompts, tools, retrieval or model, run the system on the dataset, grade with code checks first and a calibrated judge where needed, and compare against the main branch's scores. Fail the build on regressions beyond a threshold in key metrics; post a report on the PR. Keep a fast subset for every PR and the full set nightly, since real model calls cost time and money.
+
+### A strong answer covers
+- Dataset in the repo, triggered on relevant changes
+- Code graders first, judge where needed
+- Thresholds, PR reports, fast vs full sets
+
+## Why is "the model's output" untrusted input for the rest of your system?
+> round: concepts | level: mid | lessons: ai-native/llm-security, ai-native/guardrails-and-governance
+
+Because it can contain anything the model was induced to produce, including attacker-controlled text from injected content. Rendering it as HTML can enable script injection; executing it as SQL or shell can destroy data; passing it to another agent spreads an injection. Escape before rendering, validate against schemas, use allow-lists for any executable action, and sandbox anything that runs.
+
+### A strong answer covers
+- Output can carry attacker content
+- XSS, SQL and shell risks
+- Escaping, validation, allow-lists, sandboxing
+
+## How do you protect personal data when calling third-party models?
+> round: concepts | level: mid | lessons: ai-native/guardrails-and-governance, ai-native/deploying-llm-apps
+
+**Minimise**: send only the fields the task needs; **redact or tokenise** identifiers before the call and restore them after; use approved vendors and deployment options whose retention, training-use and residency terms are acceptable; scan outputs before they leave; restrict and expire logs that contain prompts. Document data flows and get security and legal sign-off.
+
+### A strong answer covers
+- Minimisation and redaction
+- Vendor terms: retention, training, residency
+- Output scanning and log handling
+
+## How would you test a RAG feature before launch?
+> round: scenario | level: mid | lessons: ai-native/rag, ai-native/evals
+
+Build a labelled set of real questions with expected source documents and answers, including identifier questions, multi-part questions, unanswerable questions ("not found" expected) and permission cases (users who must not see certain documents). Measure retrieval (recall@k, MRR) and answers (correctness, groundedness, citation accuracy) separately; review a sample by hand; then run a limited beta with feedback capture and online grading.
+
+### A strong answer covers
+- Labelled questions covering hard and negative cases
+- Separate retrieval and answer metrics
+- Human review and a monitored beta
+
+## What is "context rot"?
+> round: concepts | level: mid | lessons: ai-native/context-engineering
+
+The tendency of models to use information less reliably as the context window fills: facts in the middle of long contexts are missed, old instructions lose influence, and irrelevant tokens distract. It's why bigger windows don't remove the need for careful context selection. Counter it with smaller, focused context: retrieval, reranking, compaction, clearing stale tool results, and subagents.
+
+### A strong answer covers
+- Degrading use of facts as the window grows
+- Why larger windows don't fix it
+- Selection and compaction strategies
+
+## Your multi-agent research system costs 12 times more than the single-agent prototype. What do you do?
+> round: scenario | level: senior | lessons: ai-native/multi-agent-systems, ai-native/cost-and-latency-engineering
+
+Check whether the extra cost buys quality: compare evals for single and multi-agent on the same tasks. Then scale effort to the task: route simple questions to a single agent, let the orchestrator spawn subagents only when breadth requires it, give each subagent a token and step budget, use smaller models for subagents where evals allow, and cache shared prefixes. Track cost per task type.
+
+### A strong answer covers
+- Verifying the quality gain is real
+- Effort scaling and routing
+- Budgets, smaller models, caching
+
+## How do you handle a model API that occasionally returns "overloaded" during peak hours?
+> round: scenario | level: mid | lessons: ai-native/deploying-llm-apps
+
+Retry with exponential backoff and jitter, capped; then fail over to a fallback route (another region, platform or model) and tag those responses; queue non-urgent work for later; separate interactive and bulk traffic so bulk doesn't make it worse; show a clear message if all routes fail. Monitor overload rates and fallback usage, and review capacity or provider options if it's frequent.
+
+### A strong answer covers
+- Backoff with jitter and caps
+- Fallback routes and queuing
+- Traffic separation and monitoring
+
+## What's the role of a human in a spec-driven, agent-heavy workflow?
+> round: concepts | level: mid | lessons: ai-native/spec-driven-development, ai-native/ai-in-the-sdlc
+
+People own the decisions: what to build and why (spec), architecture and risk (plan), and acceptance (review against the spec, approval to merge and release). They also curate context, set project principles, handle the hard or ambiguous parts, and stay accountable for production. Agents draft and implement; humans direct and verify at defined gates.
+
+### A strong answer covers
+- Ownership of what, how and acceptance
+- Gates where humans decide
+- Accountability stays with people
+
+## How would you estimate the cost of a new AI feature before building it?
+> round: scenario | level: mid | lessons: ai-native/cost-and-latency-engineering, ai-native/llm-system-design | fasttrack: yes
+
+Estimate requests per day, turns per request, and tokens per call (system prompt and tools, retrieved context, history, output), then multiply by current per-token prices, separating input, cached input and output. Add agent step multiples, retries and evaluation traffic. Compute per request, per day and per month, and test sensitivity: what if context doubles or traffic grows ten times? Then validate against a prototype's real usage logs.
+
+### A strong answer covers
+- Volume × tokens × prices, input and output separately
+- Agent steps, retries, eval traffic
+- Sensitivity analysis and validation
+
+## What's the difference between offline and online evaluation?
+> round: concepts | level: mid | lessons: ai-native/evals, ai-native/observability-for-llm-apps
+
+**Offline** evaluation runs a fixed dataset before release to compare versions and catch regressions. **Online** evaluation measures live traffic: user feedback, escalations, automated graders on sampled traces, guardrail rates and A/B comparisons. Offline protects releases; online catches what the dataset missed. Feed confirmed online failures back into the offline set.
+
+### A strong answer covers
+- Before release vs live traffic
+- Signals used in each
+- The feedback loop between them
+
+## Explain the agent loop in one minute.
+> round: concepts | level: junior | lessons: ai-native/tool-use-and-agents | fasttrack: yes
+
+The app sends the model the task, instructions and tool definitions. The model either answers or asks for a tool call. If it asks, your code validates the request, checks permissions, runs the tool with a timeout and sends back the result. The model sees the result and decides the next step. This repeats until the model gives a final answer or a limit (steps, tokens, time, cost) stops it. The model never executes anything itself.
+
+### A strong answer covers
+- Tool request, execution by your code, result back
+- Repeat until done or a limit is hit
+- Your code holds the permissions
+
+## Your evaluator-optimizer loop runs ten rounds per task with little improvement. What's wrong?
+> round: debugging | level: mid | lessons: ai-native/agent-patterns
+
+Probably vague criteria ("make it better") or an evaluator that always finds something to critique, so the loop never converges. Make criteria specific and checkable, cap rounds at two or three, accept the best draft and flag capped ones, and measure quality per round in evals: if round three doesn't beat round two, stop at two.
+
+### A strong answer covers
+- Vague criteria and over-critical evaluators
+- Caps and specific criteria
+- Measuring improvement per round
+
+## What would you put in a project instruction file for a coding agent?
+> round: concepts | level: mid | lessons: ai-native/working-with-coding-agents, ai-native/context-for-existing-codebases
+
+A short description of what the service does; exact build, run and test commands; the handful of rules that matter most (architecture boundaries, testing expectations, security rules, "never touch X"); code style conventions not enforced by tools; and pointers to deeper context (architecture notes, specs, runbooks). Keep it concise, reviewed like code, and updated when commands or rules change.
+
+### A strong answer covers
+- Purpose, commands, key rules, pointers
+- Short and maintained
+
+## How does AI change what you look for when hiring engineers?
+> round: behavioral | level: lead | lessons: ai-native/ai-native-engineer, ai-native/the-ai-architect
+
+More weight on fundamentals and judgment: decomposing problems, reading and reviewing code critically, testing and verification, system design, debugging under pressure, and communicating trade-offs. Plus the ability to use AI tools effectively and safely: giving context, checking output, knowing when not to trust it. Less weight on recalling syntax. Interviews increasingly include AI-assisted rounds that test directing and verifying an assistant.
+
+### A strong answer covers
+- Fundamentals, judgment and verification
+- Effective, safe use of AI tools
+- How interview formats are changing

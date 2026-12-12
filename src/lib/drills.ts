@@ -334,6 +334,238 @@ export const drills: Drill[] = [
       { text: "Kept an immutable expense log with derived balances for edits and audits", lesson: "lld/lld-splitwise" },
     ],
   },
+  {
+    id: "ai-support-agent",
+    kind: "ai",
+    title: "Design an AI customer support agent",
+    level: "senior",
+    prompt: "Design an AI agent that resolves customer support requests for an e-commerce company: policy questions, order status and refunds.",
+    clarifications: [
+      "About 20,000 conversations a day, 6 turns on average.",
+      "Refunds up to $100 may be automated; above that a human must approve.",
+      "Target: 60% resolved without a human. It must never refund the wrong customer.",
+    ],
+    lesson: "ai-native/ai-system-design-cases",
+    rubric: [
+      { text: "Asked what must never happen and set a quality bar before choosing an architecture", lesson: "ai-native/ai-system-design-cases" },
+      { text: "Used routing: RAG for policy questions, an agent only for order issues, humans for sensitive cases", lesson: "ai-native/agent-patterns" },
+      { text: "Tools act as the verified customer; refund limit and idempotency enforced in code", lesson: "ai-native/designing-tools" },
+      { text: "Estimated tokens and cost per conversation, with prompt caching", lesson: "ai-native/cost-and-latency-engineering" },
+      { text: "Handover to humans includes a summary of the conversation", lesson: "ai-native/human-in-the-loop" },
+      { text: "Defined evals (resolution correctness, refund accuracy) and online metrics (escalation, re-contact)", lesson: "ai-native/evals" },
+      { text: "Addressed prompt injection and provider outages", lesson: "ai-native/llm-security" },
+    ],
+  },
+  {
+    id: "ai-filings-qa",
+    kind: "ai",
+    title: "Design document Q&A over financial filings",
+    level: "senior",
+    prompt: "Analysts want to ask questions about 50,000 company annual reports and get answers with exact page citations.",
+    clarifications: [
+      "Reports are PDFs of 100–400 pages with many tables.",
+      "Numbers must be exact; analysts will check citations.",
+      "New filings arrive daily; 500 analysts use the tool.",
+    ],
+    lesson: "ai-native/ai-system-design-cases",
+    rubric: [
+      { text: "Designed table-aware ingestion and section-aware chunking with metadata (company, year, section)", lesson: "ai-native/advanced-retrieval" },
+      { text: "Used hybrid search with metadata filters and reranking", lesson: "ai-native/advanced-retrieval" },
+      { text: "Computed numeric answers in code from retrieved figures, not in the model", lesson: "ai-native/ai-system-design-cases" },
+      { text: "Required citations to page and section, with a check that numbers appear in the sources", lesson: "ai-native/guardrails-and-governance" },
+      { text: "Handled freshness for daily filings and restated figures", lesson: "ai-native/rag" },
+      { text: "Separate evals for retrieval recall and numeric exactness", lesson: "ai-native/evals" },
+    ],
+  },
+  {
+    id: "ai-agent-platform",
+    kind: "ai",
+    title: "Design an enterprise agent platform",
+    level: "senior",
+    prompt: "Your company wants one platform on which teams can build and run AI agents that use internal systems.",
+    clarifications: [
+      "About 40 teams, 200 internal systems, Azure-first.",
+      "Some agents must act in production systems; finance data is regulated.",
+      "Security wants every agent action auditable.",
+    ],
+    lesson: "ai-native/reference-architectures",
+    rubric: [
+      { text: "Separated the runtime (loop, budgets, checkpoints) from tools and context", lesson: "ai-native/reference-architectures" },
+      { text: "Exposed internal systems as MCP servers owned by each system's team", lesson: "ai-native/building-mcp-servers" },
+      { text: "Propagated user identity to tools; permissions enforced outside the model", lesson: "ai-native/building-mcp-servers" },
+      { text: "Risk classes, approval queues and autonomy levels per task type", lesson: "ai-native/human-in-the-loop" },
+      { text: "Model access through a gateway with quotas and fallback", lesson: "ai-native/deploying-llm-apps" },
+      { text: "Tracing, evals and audit built into the platform", lesson: "ai-native/observability-for-llm-apps" },
+      { text: "Proposed building from a few real use cases rather than speculatively", lesson: "ai-native/the-ai-architect" },
+    ],
+  },
+  {
+    id: "ai-mcp-gateway",
+    kind: "ai",
+    title: "Expose internal APIs to AI agents with MCP",
+    level: "senior",
+    prompt: "Design how AI agents across the company (coding agents, chat assistants, custom agents) get safe access to the ticketing system, the deployment API and a reporting database.",
+    clarifications: [
+      "Agents run both on developers' machines and as backend services.",
+      "Users must only see tickets and data they already have access to.",
+      "Deployments to production need a human approval today.",
+    ],
+    lesson: "ai-native/building-mcp-servers",
+    rubric: [
+      { text: "One MCP server per system, owned by that system's team, over Streamable HTTP", lesson: "ai-native/building-mcp-servers" },
+      { text: "OAuth with the company identity provider; tools run with the user's permissions", lesson: "ai-native/mcp" },
+      { text: "Database access read-only on a replica with parameterised tools, limits and masking", lesson: "ai-native/building-mcp-servers" },
+      { text: "Deployment tool gated by approval enforced in code", lesson: "ai-native/human-in-the-loop" },
+      { text: "Stateless servers that scale behind a load balancer", lesson: "ai-native/mcp" },
+      { text: "Approved-server list, audit logs and treating tool results as untrusted", lesson: "ai-native/llm-security" },
+    ],
+  },
+  {
+    id: "ai-eval-pipeline",
+    kind: "ai",
+    title: "Design an evaluation pipeline for LLM features",
+    level: "mid",
+    prompt: "Design how your organisation evaluates LLM features before release and in production.",
+    clarifications: [
+      "Twelve LLM features across teams; prompts change weekly.",
+      "Model providers release new versions every few months.",
+      "Leadership wants to know quality is not getting worse.",
+    ],
+    lesson: "ai-native/evals",
+    rubric: [
+      { text: "Datasets per feature from real inputs, edge cases and production failures", lesson: "ai-native/evals" },
+      { text: "Code-based graders first, LLM judges calibrated against humans", lesson: "ai-native/evals" },
+      { text: "Evals run in CI on prompt, model, tool and retrieval changes, with regression thresholds", lesson: "ai-native/evals" },
+      { text: "Online grading of sampled production traces and feedback signals", lesson: "ai-native/observability-for-llm-apps" },
+      { text: "Confirmed production failures fed back into datasets", lesson: "ai-native/observability-for-llm-apps" },
+      { text: "Retrieval and generation measured separately for RAG features", lesson: "ai-native/advanced-retrieval" },
+    ],
+  },
+  {
+    id: "ai-coding-agent-rollout",
+    kind: "ai",
+    title: "Roll out coding agents across an engineering organisation",
+    level: "senior",
+    prompt: "An organisation of 1,500 engineers wants AI involved across the software lifecycle. Design the approach and the platform.",
+    clarifications: [
+      "Mostly Java and Angular microservices, many of them 5–10 years old.",
+      "Teams use different editors and agent tools.",
+      "Leadership wants evidence of improvement within two quarters.",
+    ],
+    lesson: "ai-native/ai-in-the-sdlc",
+    rubric: [
+      { text: "Baseline delivery metrics before the rollout", lesson: "ai-native/ai-in-the-sdlc" },
+      { text: "Artifacts (stories, specs, plans, tasks, test reports) as interfaces between stages, with human gates", lesson: "ai-native/spec-driven-development" },
+      { text: "Generated and curated context for legacy services, shared across services as versioned packs", lesson: "ai-native/context-for-existing-codebases" },
+      { text: "Readiness scores used to set agent autonomy per service", lesson: "ai-native/context-for-existing-codebases" },
+      { text: "Phased rollout: pilot, shared kit with champions, then wider autonomy", lesson: "ai-native/ai-in-the-sdlc" },
+      { text: "Tool-neutral formats so teams can use different agents", lesson: "ai-native/the-ai-architect" },
+      { text: "Outcome metrics with quality metrics, not AI activity counts", lesson: "ai-native/ai-in-the-sdlc" },
+    ],
+  },
+  {
+    id: "ai-research-system",
+    kind: "ai",
+    title: "Design a multi-agent research assistant",
+    level: "senior",
+    prompt: "Design an assistant that researches a broad question across internal documents and the web and produces a cited report.",
+    clarifications: [
+      "Questions range from simple lookups to multi-day analyst tasks.",
+      "Reports must cite every claim.",
+      "Budget matters: cost per report should be predictable.",
+    ],
+    lesson: "ai-native/multi-agent-systems",
+    rubric: [
+      { text: "Orchestrator plans and delegates; subagents search in their own contexts", lesson: "ai-native/multi-agent-systems" },
+      { text: "Subagent briefs with objective, output format, tools and boundaries", lesson: "ai-native/multi-agent-systems" },
+      { text: "Effort scaled to question complexity; simple questions use one agent", lesson: "ai-native/multi-agent-systems" },
+      { text: "Budgets per subagent and per report; token cost acknowledged", lesson: "ai-native/cost-and-latency-engineering" },
+      { text: "Citations verified against sources before the report is returned", lesson: "ai-native/guardrails-and-governance" },
+      { text: "Untrusted web content can't trigger actions (no outbound tools for readers)", lesson: "ai-native/llm-security" },
+      { text: "Tracing per agent for debugging", lesson: "ai-native/observability-for-llm-apps" },
+    ],
+  },
+  {
+    id: "ai-gateway",
+    kind: "ai",
+    title: "Design an AI gateway for an organisation",
+    level: "mid",
+    prompt: "Twelve teams call model APIs directly with their own keys. Design a gateway for all model traffic.",
+    clarifications: [
+      "Some workloads are interactive chat, others are nightly batch jobs.",
+      "Finance wants cost per team and per feature.",
+      "Some data must stay in a specific region.",
+    ],
+    lesson: "ai-native/deploying-llm-apps",
+    rubric: [
+      { text: "Only the gateway holds provider keys; services authenticate to it (ideally with workload identity)", lesson: "ai-native/deploying-llm-apps" },
+      { text: "Quotas and budgets per team; interactive and batch traffic separated", lesson: "ai-native/deploying-llm-apps" },
+      { text: "Routing and tested fallbacks across models, regions or platforms", lesson: "ai-native/deploying-llm-apps" },
+      { text: "Logging with team and feature tags for cost attribution and audit", lesson: "ai-native/observability-for-llm-apps" },
+      { text: "Data residency enforced by routing rules; approved model list", lesson: "ai-native/guardrails-and-governance" },
+      { text: "Acknowledged the gateway as a critical dependency: high availability and latency budget", lesson: "ai-native/reference-architectures" },
+    ],
+  },
+  {
+    id: "ai-debug-runaway-agent",
+    kind: "debug",
+    title: "An agent run that never finishes",
+    level: "mid",
+    prompt: "A support agent run was stopped by the platform after 50 steps and cost 30 times a normal run. Find the cause and the fix.",
+    evidence: `run_id=r-8812 feature=support-agent prompt=v14 model=large
+step 01 model  tool_use crm_search {"query":"complaint"}            in=6,210 out=41
+step 02 tool   crm_search -> ERROR 500 Internal Server Error
+step 03 model  tool_use crm_search {"query":"complaint"}            in=6,402 out=41
+step 04 tool   crm_search -> ERROR 500 Internal Server Error
+step 05 model  tool_use crm_search {"query":"complaints"}           in=6,594 out=43
+...
+step 49 model  tool_use crm_search {"query":"customer complaint"}   in=10,980 out=44
+step 50 tool   crm_search -> ERROR 500 Internal Server Error
+STOPPED: max_steps=50 reached; tokens_in_total=423,118`,
+    clarifications: [
+      "The CRM search service had a bad deploy that afternoon; it returned 500 for every request.",
+      "The tool handler passes backend errors straight back to the model.",
+      "There is no per-run token budget, only the 50-step cap.",
+    ],
+    lesson: "ai-native/designing-tools",
+    rubric: [
+      { text: "Spotted the repeated identical tool call failing with an unactionable error", lesson: "ai-native/designing-tools" },
+      { text: "Noticed input tokens grow every step because history is resent", lesson: "ai-native/the-llm-api" },
+      { text: "Fix: actionable tool errors and a retry policy in the tool, not in the model's loop", lesson: "ai-native/designing-tools" },
+      { text: "Fix: lower step caps and a per-run token budget, plus a circuit breaker on failing tools", lesson: "ai-native/tool-use-and-agents" },
+      { text: "Prevent: alert on runs hitting caps and on tool error rates", lesson: "ai-native/observability-for-llm-apps" },
+    ],
+  },
+  {
+    id: "ai-debug-rag-wrong-answer",
+    kind: "debug",
+    title: "A confident wrong answer from a RAG assistant",
+    level: "mid",
+    prompt: "A user asked what error E-4012 means and got a confident answer about a different error. Use the trace to find the cause.",
+    evidence: `run_id=q-2207 feature=help-assistant index=v7 embed_model=embed-v3 prompt=v9
+query: "What does error E-4012 mean when exporting a report?"
+retrieval: mode=vector_only k=5
+  1. score=0.86 doc=help/export-troubleshooting#slow-exports
+  2. score=0.81 doc=help/reports-overview#sharing
+  3. score=0.79 doc=help/export-formats#csv-vs-excel
+  4. score=0.77 doc=release-notes/4.0#export-button
+  5. score=0.74 doc=help/errors#E-4010
+not in top 5: help/errors#E-4012 (vector rank 37)
+model output: "E-4012 means the export format is not supported..." stop_reason=end_turn`,
+    clarifications: [
+      "The page for E-4012 exists and is up to date.",
+      "The prompt does not tell the model it may say the answer was not found.",
+      "Keyword search exists in the database but isn't used by the assistant.",
+    ],
+    lesson: "ai-native/advanced-retrieval",
+    rubric: [
+      { text: "Identified a retrieval failure: the right page ranked 37th with vector-only search", lesson: "ai-native/advanced-retrieval" },
+      { text: "Explained why: identifiers carry little meaning for embeddings", lesson: "ai-native/embeddings-and-vector-search" },
+      { text: "Fix: hybrid search with rank fusion, then reranking", lesson: "ai-native/advanced-retrieval" },
+      { text: "Fix: allow 'not found' and require citations so the model doesn't invent an answer", lesson: "ai-native/rag" },
+      { text: "Prevent: identifier questions in the retrieval eval set, measured with recall@k", lesson: "ai-native/evals" },
+    ],
+  },
 ];
 
 export function getDrill(id: string) {
