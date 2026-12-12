@@ -1,0 +1,167 @@
+---
+section: Architecture and the role
+title: Reference Architectures
+description: Four architectures every AI architect should be able to draw and defend: a RAG platform, an agent platform, an enterprise context plane, and an AI gateway.
+minutes: 16
+level: senior
+---
+
+<ConceptFirst>
+Most AI systems in a company are variations on four shapes. A **RAG platform** answers questions from the company's documents. An **agent platform** runs agents that use tools to get work done. An **enterprise context plane** keeps the knowledge those agents need accurate and shared. An **AI gateway** controls access to models for everyone. Knowing these four, their components and their trade-offs, lets you design most new AI features by adapting one rather than starting from a blank page.
+</ConceptFirst>
+
+<Layers
+  title="How the four fit together"
+  items={[
+    { name: "Applications and agents", detail: "Chat assistants, coding agents, workflow automations, internal tools" },
+    { name: "Agent platform", detail: "Agent runtime, tool registry (MCP), approvals, memory, evals, tracing" },
+    { name: "RAG platform and context plane", detail: "Ingestion, indexes, knowledge graphs, versioned context packs, freshness checks" },
+    { name: "AI gateway", detail: "Keys, quotas, routing, fallback, guardrails, cost and audit logs" },
+    { name: "Model providers", detail: "Provider APIs and cloud platforms" },
+  ]}
+/>
+
+<Problem>
+A company has six AI projects. Each built its own document ingestion, its own vector store, its own way of calling models, its own logging. Three of them index the same Confluence space differently and give different answers to the same question. None share tools. Security has to review six designs. The fix isn't one giant system; it's a few shared platforms that every project builds on.
+</Problem>
+
+## 1. RAG platform
+
+<Diagram
+  caption="Ingestion is offline and continuous; querying is online and fast."
+  code={`flowchart LR
+    subgraph Ingestion
+      SRC[Sources: wiki, SharePoint, tickets, PDFs, DB] --> CONN[Connectors + change events]
+      CONN --> PARSE[Parse, clean, chunk by structure]
+      PARSE --> ENR[Add context and metadata: ACLs, dates, source]
+      ENR --> EMB[Embed]
+      EMB --> IDX[(Hybrid index: vectors + keywords)]
+    end
+    subgraph Query
+      Q[Question + user identity] --> RW[Rewrite]
+      RW --> SEARCH[Hybrid search with ACL filter]
+      IDX --> SEARCH
+      SEARCH --> RR[Rerank]
+      RR --> GEN[Generate with citations]
+      GEN --> CHK[Groundedness and PII checks]
+    end`}
+/>
+
+**Key decisions:** connectors with change events (including deletes) for freshness; structure-aware chunking with contextual enrichment; access control lists stored with every chunk and filtered at query time; hybrid search plus reranking; citations; retrieval and answer evals. **Trade-offs:** freshness vs ingestion cost; recall vs latency (how wide to retrieve, whether to rerank); one shared index vs per-domain indexes. Details in [Advanced retrieval](/tracks/ai-native/advanced-retrieval).
+
+## 2. Agent platform
+
+<Diagram
+  caption="The runtime runs the loop; everything risky goes through policy."
+  code={`flowchart LR
+    TRIG[Triggers: chat, API, schedule, event] --> RT[Agent runtime: loop, budgets, checkpoints]
+    RT --> CTX[Context assembly: instructions, memory, retrieval]
+    RT --> REG[Tool registry: MCP servers]
+    REG --> POL{Policy: permissions, risk class}
+    POL -->|allowed| TOOLS[Internal systems]
+    POL -->|needs approval| HUM[Human approval queue]
+    RT --> GW[AI gateway]
+    RT --> TR[(Traces, evals, audit)]`}
+/>
+
+**Key decisions:** workflows vs agents per use case ([Agent patterns](/tracks/ai-native/agent-patterns)); tools exposed as MCP servers owned by the system's team; permission checks and risk classes enforced outside the model; budgets (steps, tokens, time) per run; checkpoints for long runs; approval queues; tracing and evals built in. **Trade-offs:** a shared runtime gives consistency and governance but can slow teams down; per-team agents move fast but duplicate safety work.
+
+## 3. Enterprise context plane
+
+<Diagram
+  caption="Context is compiled from many sources and served to any tool through one interface."
+  code={`flowchart LR
+    subgraph Sources
+      C1[Code repos]
+      C2[API specs and schemas]
+      C3[Docs, ADRs, runbooks]
+      C4[Work items and incidents]
+    end
+    Sources --> GEN[Generators in CI: maps, graphs, packs]
+    GEN --> STORE[(Context store: versioned packs, graph, notes)]
+    STORE --> SERVE[Serve layer: search, MCP, files]
+    SERVE --> A1[Coding agents]
+    SERVE --> A2[Chat assistants]
+    SERVE --> A3[Review and test agents]
+    STORE --> FRESH[Freshness checks, golden questions, gap reports]`}
+/>
+
+**Key decisions:** generated vs curated vs historical context; layers (enterprise → platform → product → repository → story); versioned packs that consumers pin; a tool-neutral store with adapters for each agent tool; readiness scores that gate autonomy; freshness checks and golden-question evals. **Trade-offs:** central consistency vs team ownership; generation cost vs freshness. Details in [Context for existing codebases](/tracks/ai-native/context-for-existing-codebases).
+
+## 4. AI gateway
+
+**Key decisions:** one entry point for all model traffic; per-team keys and quotas; routing and fallback; central guardrails and logging; cost attribution; model allow-list. **Trade-offs:** an extra hop and a critical shared dependency vs control and visibility. Details in [Deploying LLM apps](/tracks/ai-native/deploying-llm-apps).
+
+## How to present an architecture
+
+When asked to "design X" or "explain your architecture":
+
+1. **Start from the user and the job**, not the components.
+2. **Draw the main flow** end to end in 5–8 boxes.
+3. **Name the decisions** and the alternative you rejected for each.
+4. **Cover the cross-cutting concerns**: identity and permissions, evals, observability, cost, failure handling, data governance.
+5. **Say what you'd build first** and what you'd defer.
+
+<MentalModel>
+These four are the **utilities of a city**. The gateway is the power grid (metered, protected, with backups). The RAG platform is the public library. The context plane is the city records office that keeps maps and building plans current. The agent platform is the workforce agency that sends workers out with the right permits. New buildings (AI features) connect to the utilities instead of digging their own wells.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="Platform built before any use case proved value"
+  symptom="A year spent on a general AI platform; few teams use it; its abstractions don't fit their needs."
+  cause="Building shared infrastructure speculatively instead of extracting it from working use cases."
+  fix="Ship two or three real use cases, then extract what they actually share into the platform."
+  prevent="Every platform component has a named consuming team before it's built."
+/>
+
+<ErrorCase
+  error="Every project builds its own ingestion and index"
+  symptom="Conflicting answers to the same question; duplicated cost; multiple security reviews."
+  cause="No shared RAG platform or context plane."
+  fix="Offer shared ingestion and indexes per source, with ACLs, that teams query through one interface."
+  prevent="An architecture review step for new AI projects that checks for an existing shared component."
+/>
+
+<WhatHappens
+  question="What happens if the agent platform's tools run with one shared service account?"
+  answer="The agent platform becomes a way around every system's access control: any user can get any data by asking an agent. Tools must act with the end user's identity, and the policy layer must check permissions per call."
+/>
+
+<WhatHappens
+  question="What happens if each agent tool (IDE assistant, chat assistant, CI review bot) stores context in its own format?"
+  answer="Context is maintained three times and drifts apart; switching tools means redoing it. A tool-neutral context store with adapters per tool keeps one source of truth."
+/>
+
+<Quiz
+  question="In a RAG platform, where should document permissions be enforced?"
+  options={["In the prompt, by asking the model to respect them", "As metadata on each chunk, filtered in the search query before ranking and generation", "After generation, by scanning the answer", "They don't matter for internal tools"]}
+  answer={1}
+  explanation="Filtering at query time means restricted content never reaches the model. Prompt instructions and after-the-fact scanning are not reliable controls."
+/>
+
+<Quiz
+  question="What's the best way to grow an internal AI platform?"
+  options={["Design every component up front before any project uses it", "Extract shared components from two or three working use cases, each with a consuming team", "Let every team build everything independently forever", "Buy one product and force every use case into it"]}
+  answer={1}
+  explanation="Platforms built from real needs fit those needs. Speculative platforms tend to solve problems nobody has while missing the ones teams do."
+/>
+
+<SeniorLens>
+An AI architect should be able to draw each of these four on a whiteboard in five minutes and talk through the decisions and trade-offs. In interviews and in design reviews, the differentiator is the cross-cutting layer: identity propagation to tools, evals and tracing as platform features, governance hooks, cost attribution, and a migration path that starts from real use cases instead of a grand platform plan.
+</SeniorLens>
+
+<KeyTakeaways>
+- Four reusable shapes: RAG platform, agent platform, enterprise context plane, AI gateway
+- RAG: continuous ingestion with ACLs, hybrid search, rerank, cite, check
+- Agents: runtime with budgets and checkpoints, tools via MCP, policy and approvals outside the model
+- Context plane: generated, curated and historical context, versioned and served to any tool
+- Build platforms by extracting from working use cases
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: Building effective agents](https://www.anthropic.com/research/building-effective-agents)**: the building blocks behind the agent platform.
+- **[MCP specification](https://modelcontextprotocol.io/specification/latest)**: the standard interface for the tool registry and context serving.
+- **[Azure Architecture Center: RAG solution design guide](https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-solution-design-and-evaluation-guide)**: a detailed walk through RAG design and evaluation choices.
+</GoDeeper>

@@ -1,0 +1,144 @@
+---
+section: Architecture and the role
+title: The AI Architect
+description: What an AI architect owns, build-vs-buy decisions, maturity models and rollout, explaining AI to leadership, and how the role is interviewed.
+minutes: 13
+level: lead
+---
+
+<ConceptFirst>
+An **AI architect** decides how an organisation uses AI safely and usefully, and makes those decisions stick across many teams. The job is less about knowing the newest model and more about **judgment**: which problems deserve AI, which patterns and platforms to standardise, where the risks are, what to build versus buy, how to roll it out, and how to prove it worked. It sits between engineering, product, security, legal and leadership, and has to speak all their languages.
+</ConceptFirst>
+
+<Diagram
+  caption="An AI architect connects many groups and owns the decisions between them."
+  code={`flowchart TD
+    ARCH[AI architect] --- ENG[Engineering teams: patterns, kits, reviews]
+    ARCH --- PROD[Product: which problems, what quality bar]
+    ARCH --- SEC[Security and risk: threats, data, vendors]
+    ARCH --- LEG[Legal and compliance: contracts, regulation]
+    ARCH --- LEAD[Leadership: strategy, investment, metrics]
+    ARCH --- PLAT[Platform and ops: gateway, context plane, observability]`}
+/>
+
+<Problem>
+A director asks: "Should we build our own AI coding platform, or buy one? And how do we know it's working?" An engineer who only knows how to build agents answers with a framework comparison. An architect answers with the organisation's constraints (data rules, existing cloud, team skills), a recommendation with trade-offs, a phased plan, the risks and how they're controlled, and the three metrics that will show whether it worked in six months.
+</Problem>
+
+## What the role owns
+
+| Area | Decisions |
+|---|---|
+| **Use-case portfolio** | Which problems get AI first, judged by value, feasibility, risk and data readiness |
+| **Reference architectures and standards** | Approved patterns (see [Reference architectures](/tracks/ai-native/reference-architectures)), tool and model choices, coding and context conventions |
+| **Platforms** | What's shared (gateway, context plane, agent runtime, eval tooling) vs left to teams |
+| **Risk and governance** | Threat models, data classification rules, human oversight levels, audit requirements (with security and legal) |
+| **Quality** | Evals required before launch; what's monitored after |
+| **Adoption** | Rollout phases, training, champions, feedback loops |
+| **Measurement** | Baselines and outcome metrics leadership trusts |
+
+## Build vs buy
+
+| Factor | Leans buy | Leans build |
+|---|---|---|
+| Is it a differentiator? | Commodity (generic coding assistant, meeting notes) | Core to your domain or your data |
+| Data constraints | Vendor meets residency, retention and contract needs | Data can't leave your boundary, or needs custom controls |
+| Integration | Works with your stack out of the box | Deep integration with internal systems and context |
+| Speed | Needed now | Can invest months |
+| Skills | Few AI engineers | A capable platform team |
+| Lock-in | Acceptable, or artifacts stay portable | Needs to stay tool-neutral |
+
+Most organisations end up **hybrid**: buy the commodity tools, build the context, integrations and governance that make them work for you. Keeping artifacts and context in open formats (markdown, MCP, OpenTelemetry) preserves the option to switch.
+
+## A maturity model for rollout
+
+<StepThrough
+  caption="One way to describe where an organisation is, and what comes next."
+  code={`flowchart LR
+    L1[1. Experimenting: individuals try tools] --> L2[2. Assisted: approved tools, guidelines, a pilot]
+    L2 --> L3[3. Integrated: shared kit, context, evals, gateway]
+    L3 --> L4[4. AI-native: artifacts drive the SDLC, agents own tasks]
+    L4 --> L5[5. Automated: narrow flows run end to end with monitoring]`}
+  steps={[
+    { title: "Experimenting", body: "People use whatever tools they like. Value is anecdotal; risk is unmanaged (data going to unapproved tools).", highlight: ["L1"] },
+    { title: "Assisted", body: "Approved tools, usage guidelines, a baseline of delivery metrics and a pilot with a few teams.", highlight: ["L2"] },
+    { title: "Integrated", body: "A shared kit, generated context for repos, a gateway, eval and tracing standards. Results are measured.", highlight: ["L3"] },
+    { title: "AI-native", body: "Specs and other artifacts drive work; agents complete whole tasks with human review; autonomy is set by readiness.", highlight: ["L4"] },
+    { title: "Automated", body: "For narrow, low-risk task types only, flows run end to end under monitoring and audit.", highlight: ["L5"] },
+  ]}
+/>
+
+Organisations are rarely at one level everywhere; different teams and task types sit at different levels. That's healthy.
+
+## Explaining AI to leadership
+
+- **Start with the business outcome** ("cut story lead time by 25% without raising change failure rate"), not the technology.
+- **Show evidence**: pilot results against a baseline, with quality metrics, not demos.
+- **Be honest about limits and risks**, and how each is controlled. Leaders trust people who name the risks first.
+- **Give options with costs**: "build in 6 months for X, buy now for Y, hybrid for Z, and here's my recommendation."
+- **Use one diagram**, not ten.
+
+## How the role is interviewed
+
+Expect a mix of:
+
+1. **AI system design**: "Design an agent platform / a RAG system for our documents" (practise with the drills).
+2. **Deep dives** on your own work: the hardest decision, what you'd change, how you measured it.
+3. **Trade-off questions**: build vs buy, agents vs workflows, long context vs RAG, central platform vs team autonomy.
+4. **Risk and governance**: prompt injection, data leakage, regulated data, human oversight.
+5. **Leadership scenarios**: a team resists the new process; a director wants "AI everywhere by Q2"; a pilot shows no improvement.
+
+Certifications (such as vendor architect certifications) can help show structured knowledge, but interviewers weigh evidence of real systems and decisions far more.
+
+<MentalModel>
+An AI architect is like a **city planner during a building boom**. Developers (teams) want to build fast. The planner doesn't lay every brick. They set zoning (standards), build shared roads and utilities (platforms), enforce safety codes (governance), decide which projects go first (portfolio), and report to the council (leadership) with numbers on whether the city is actually getting better.
+</MentalModel>
+
+<ErrorCase
+  error="Mandate without measurement"
+  symptom="Leadership announces AI targets; after two quarters nobody can show impact; budgets get cut."
+  cause="No baseline or outcome metrics were agreed before the rollout."
+  fix="Establish baselines on a few teams now, and report outcome metrics with quality metrics each month."
+  prevent="Make 'how will we know it worked?' a required section of every AI initiative proposal."
+/>
+
+<WhatHappens
+  question="What happens if the architecture standard mandates one agent tool and stores all context in that tool's proprietary format?"
+  answer="Switching tools later means rebuilding all context and workflows, and the organisation loses negotiating power. Keep artifacts and context in open formats with adapters per tool."
+/>
+
+<WhatHappens
+  question="What happens if a pilot shows no improvement in lead time?"
+  answer="That's useful evidence, not a failure to hide. Find where the time actually goes (often review, QA or environments), adjust the approach or the target stage, and re-measure. Reporting it honestly builds trust for the next step."
+/>
+
+<Quiz
+  question="A director asks whether to build or buy an AI coding platform. What should the architect's answer include?"
+  options={["A list of the newest models", "Constraints, options with costs and trade-offs, a recommendation, risks and controls, and the metrics that will show success", "Whatever the most popular vendor offers", "A prototype built overnight"]}
+  answer={1}
+  explanation="Leadership needs a decision they can stand behind: the options, what each costs and risks, a clear recommendation, and how success will be measured."
+/>
+
+<Quiz
+  question="Which situation most clearly favours building rather than buying?"
+  options={["A generic meeting-notes assistant", "Deep integration with internal systems and data that can't leave your boundary", "You need it next week", "You have no AI engineers"]}
+  answer={1}
+  explanation="Differentiating integration with internal systems and strict data constraints are the strongest reasons to build. Commodity needs and urgency favour buying."
+/>
+
+<SeniorLens>
+This is the lead-level lesson. What separates an AI architect from a strong AI engineer is **organisational judgment backed by evidence**: a portfolio view of use cases, a small set of standard patterns and platforms, governance designed with security and legal, rollout by maturity, and metrics leadership trusts. Practise explaining one of your own AI initiatives in five minutes: the problem, the options, the decision, the risks, the result.
+</SeniorLens>
+
+<KeyTakeaways>
+- An AI architect owns use-case selection, standards, platforms, risk, quality, adoption and measurement
+- Build what differentiates or must stay inside your boundary; buy commodities; keep formats open
+- Roll out by maturity level, starting from a baseline and a pilot
+- With leadership: outcome first, evidence, honest risks, options with costs, one diagram
+</KeyTakeaways>
+
+<GoDeeper>
+- **[NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework)**: a shared language for AI risk with risk and compliance teams.
+- **[DORA research](https://dora.dev/research/)**: evidence on how AI adoption affects delivery performance.
+- **[Anthropic: Building effective agents](https://www.anthropic.com/research/building-effective-agents)**: the pragmatic "simplest thing that works" stance an architect should bring.
+</GoDeeper>
