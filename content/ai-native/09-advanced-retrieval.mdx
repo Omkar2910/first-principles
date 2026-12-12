@@ -1,0 +1,163 @@
+---
+section: Context engineering
+title: Advanced Retrieval
+description: Hybrid search, reranking, contextual retrieval, query rewriting, knowledge graphs, and how to measure whether retrieval works.
+minutes: 15
+level: senior
+---
+
+<ConceptFirst>
+Basic RAG embeds the question, finds the nearest chunks and hands them to the model. It fails in predictable ways: it misses exact terms like error codes, it loses meaning when a chunk is cut away from its document, and it returns twenty near-duplicates. **Advanced retrieval** is a set of fixes for those failures: search two ways and merge, score the candidates again with a better model, add context to each chunk before indexing, rewrite vague questions, and follow relationships instead of just similarity. Each fix earns its place only if your retrieval metrics improve.
+</ConceptFirst>
+
+<Diagram
+  caption="A production retrieval pipeline: recall first, then precision."
+  code={`flowchart LR
+    Q[User question] --> RW[Rewrite or expand query]
+    RW --> V[Vector search: top 50]
+    RW --> K[Keyword BM25: top 50]
+    V --> F[Merge and dedupe]
+    K --> F
+    F --> RR[Reranker: score each candidate]
+    RR --> TOP[Top 5 with metadata]
+    TOP --> LLM[Model answers with citations]`}
+/>
+
+<Problem>
+Your support assistant answers "What does error E-4012 mean?" with a confident paragraph about a different error. The right page exists in the index. Vector search ranked it 37th, because embeddings capture meaning, and "E-4012" carries almost no meaning to an embedding model. Users stop trusting the assistant after two answers like that. This is the most common way RAG fails in production: the answer was never in the context.
+</Problem>
+
+## Fix 1: hybrid search
+
+| Search type | Good at | Bad at |
+|---|---|---|
+| **Vector (dense)** | Paraphrases, synonyms, "how do I cancel" matching "terminate subscription" | Exact identifiers, codes, names, rare terms |
+| **Keyword (BM25, sparse)** | Exact terms, IDs, error codes, product names | Synonyms and paraphrase |
+
+**Hybrid search** runs both and merges the lists. A simple, robust merge is **Reciprocal Rank Fusion (RRF)**: each document scores the sum of `1 / (k + rank)` across lists, so items ranked well by either method rise. PostgreSQL can do both in one database: `tsvector` full-text search plus `pgvector`.
+
+## Fix 2: rerank
+
+Embedding search compares a question vector with chunk vectors computed **separately**. A **reranker** (a cross-encoder) reads the question and each candidate **together** and scores relevance much more accurately, but it is too slow to run over millions of chunks.
+
+So retrieve wide (top 50–150 from hybrid search) for **recall**, then rerank and keep the top 3–10 for **precision**. This one change often fixes more bad answers than any prompt tweak.
+
+## Fix 3: contextual retrieval
+
+A chunk like "The limit is 5 per day" is useless alone: which limit, which product? **Contextual retrieval** prepends a short, generated description of where the chunk sits in its document before you embed and index it:
+
+```text
+[This chunk is from the 2026 Refund Policy, section "Partial refunds for annual plans".]
+The limit is 5 per day.
+```
+
+Anthropic reported that contextual embeddings plus contextual BM25 cut failed retrievals by 49% in their tests, and by 67% with reranking added. It costs one model call per chunk at indexing time, which prompt caching makes much cheaper.
+
+## Fix 4: better chunking
+
+- Chunk by **structure** (headings, sections, functions in code), not fixed character counts.
+- Keep **metadata** on every chunk: document title, section, date, product, access level. Filter on it.
+- **Parent-child retrieval**: search small chunks for precision, then pass their larger parent section to the model for context.
+- For tables and spreadsheets, keep header rows with each chunk, or convert rows into self-describing text.
+
+## Fix 5: query rewriting
+
+User questions are often vague or depend on conversation history ("what about the annual plan?"). Before searching:
+
+- **Rewrite** the question as a standalone query using the conversation.
+- **Expand** it into a few variants and search all of them.
+- **HyDE**: have the model write a hypothetical answer and search with that, since answers resemble documents more than questions do.
+- **Decompose** a multi-part question into sub-queries.
+
+Each adds a model call (latency and cost), so add them when evals show they help.
+
+## Fix 6: follow relationships (knowledge graphs)
+
+Similarity can't answer "which services call the payments API, and who owns them?" That's a **relationship** question. A knowledge graph stores entities (services, tables, people, documents) and edges (calls, owns, depends on). Retrieval then means **traversing** the graph from the entities in the question, often combined with vector search over node descriptions ("GraphRAG").
+
+This is especially useful for **code**: a graph of modules, classes, endpoints and their dependencies lets an agent answer impact questions that text search can't. See [Context for existing codebases](/tracks/ai-native/context-for-existing-codebases).
+
+<MentalModel>
+Basic RAG is asking one librarian who only matches **topics**. Hybrid search adds a second librarian who matches **exact words**. Reranking is a senior expert who reads the 50 books they brought back and picks the five that actually answer you. Contextual retrieval is writing on each loose page which book and chapter it came from. A knowledge graph is the library's map of which books cite which.
+</MentalModel>
+
+## Measure retrieval separately
+
+Evaluate retrieval on its own before judging answers:
+
+| Metric | Question it answers |
+|---|---|
+| **Recall@k** | Of the chunks that contain the answer, how many are in the top k? |
+| **Precision@k** | Of the top k, how many are relevant? |
+| **MRR** (mean reciprocal rank) | How high does the first relevant chunk appear? |
+
+Build a set of 100–300 real questions labeled with the chunk IDs that answer them. Every change (chunk size, embedding model, hybrid weights, reranker) gets measured against it. See [Evals](/tracks/ai-native/evals).
+
+## In production
+
+<ErrorCase
+  error="Exact identifiers are never found"
+  symptom="Questions about error codes, ticket IDs or product SKUs get wrong or generic answers."
+  cause="Vector-only search: embeddings carry little meaning for identifiers."
+  fix="Add keyword search (BM25 or Postgres full-text) and merge with RRF."
+  prevent="Include identifier-style questions in the retrieval eval set."
+/>
+
+<ErrorCase
+  error="Answers leak documents the user may not see"
+  symptom="An employee's question returns content from an HR-only or another client's document."
+  cause="Permissions were applied after retrieval, or not at all; the index has no access metadata."
+  fix="Store access control lists as chunk metadata and filter inside the search query, before ranking."
+  prevent="Add permission test cases: users who must not see a document ask questions only that document answers."
+/>
+
+<ErrorCase
+  error="The index is out of date"
+  symptom="The assistant quotes last quarter's policy."
+  cause="Batch re-indexing runs weekly; deletions never reach the vector store."
+  fix="Re-index on change events (CDC or document webhooks), including deletes; store a version and updated date per chunk."
+  prevent="Monitor index freshness: the age of the newest chunk per source."
+/>
+
+<WhatHappens
+  question="What happens if you increase top-k from 5 to 40 to 'make sure the answer is in there'?"
+  answer="Recall goes up, but the model now reads 40 chunks, many of them near-duplicates. Cost and latency rise, and answer quality can drop because the right chunk is buried. The better pattern is retrieve 40, rerank, keep 5."
+/>
+
+<WhatHappens
+  question="What happens if you switch to a new embedding model but don't re-embed old documents?"
+  answer="Query vectors and document vectors now live in different spaces; similarity scores become meaningless and retrieval quietly breaks. Changing the embedding model means re-embedding the whole corpus and re-running retrieval evals."
+/>
+
+<Quiz
+  question="Your assistant can't find pages about specific error codes, but handles paraphrased questions well. What's the most direct fix?"
+  options={["A larger embedding model", "Hybrid search: add keyword (BM25) search and merge the results", "Raise the temperature", "Longer chunks"]}
+  answer={1}
+  explanation="Paraphrase working but identifiers failing is the signature of vector-only search. Keyword search is strong exactly where embeddings are weak. A bigger embedding model doesn't make 'E-4012' meaningful."
+/>
+
+<Quiz
+  question="Why retrieve 100 candidates and then rerank down to 5, instead of retrieving 5 directly?"
+  options={["Rerankers are cheaper than vector search", "The model needs 100 chunks to answer", "Wide retrieval maximises recall; the slower, more accurate reranker then maximises precision on a small set", "Vector databases can't return fewer than 100 results"]}
+  answer={2}
+  explanation="Bi-encoder search is fast but approximate; a cross-encoder reranker is accurate but too slow for the whole corpus. Combining them gets both recall and precision."
+/>
+
+<SeniorLens>
+In interviews, the weak answer to "RAG gives bad answers" is "improve the prompt". The strong answer splits the problem: **is the right chunk being retrieved?** (measure recall@k), and **is the model using it faithfully?** (measure groundedness). Seniors then pick fixes by failure type: identifiers → hybrid; lost context → contextual chunks; noise → rerank; relationship questions → a graph; leaks → filter on ACLs at query time. And they always mention freshness and deletes, which demos never show.
+</SeniorLens>
+
+<KeyTakeaways>
+- Most RAG failures are retrieval failures: the answer never reached the context
+- Hybrid search (vector + keyword, merged with RRF) fixes missing exact terms
+- Retrieve wide for recall, rerank narrow for precision
+- Contextual retrieval and structure-aware chunking keep chunks meaningful on their own
+- Measure retrieval separately with recall@k and MRR on labeled questions
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: Introducing Contextual Retrieval](https://www.anthropic.com/news/contextual-retrieval)**: the method and the measured improvements with BM25 and reranking.
+- **[pgvector](https://github.com/pgvector/pgvector)** and **[PostgreSQL full-text search](https://www.postgresql.org/docs/current/textsearch.html)**: hybrid search in one database.
+- **[Reciprocal Rank Fusion](https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf)** (Cormack et al., SIGIR 2009): the original paper behind the simple merge most systems use.
+- **[Microsoft GraphRAG](https://microsoft.github.io/graphrag/)**: an open implementation of graph-based retrieval.
+</GoDeeper>

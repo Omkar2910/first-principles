@@ -1,0 +1,167 @@
+---
+section: Agents
+title: Designing Tools for Agents
+description: Tool names, descriptions and schemas, responses that save tokens, errors a model can act on, idempotency and permissions.
+minutes: 13
+level: mid
+---
+
+<ConceptFirst>
+To an agent, a tool is only its name, its description and its input schema. The model can't read your code. So a tool is an **interface designed for a new kind of user**: one that is fast and smart, but takes every word of the description literally and pays for every token you return. Good tools are few, clearly named, return just what's needed, fail with messages that say how to recover, and are safe to call twice.
+</ConceptFirst>
+
+<Diagram
+  kind="sequence"
+  caption="What the model sees and what your code does."
+  code={`sequenceDiagram
+    participant M as Model
+    participant H as Your tool handler
+    participant S as Real system
+    M->>H: tool_use search_orders {customer_email, status}
+    H->>H: Validate input, check user permissions
+    H->>S: Query with the user's scope
+    S-->>H: 1,200 matching rows
+    H->>H: Keep top 20, drop internal fields, summarise
+    H-->>M: 20 orders + "1,180 more; narrow by date"`}
+/>
+
+<Problem>
+An agent has a tool `list_all_records(table)` that returns a whole table as JSON. It calls it on the orders table, gets 2 MB back, overflows its context and fails. Another tool, `update(id, data)`, has no description, so the model guesses the field names and corrupts a record. Neither is a model problem. Both are API design problems, and they're the most common reason agents underperform.
+</Problem>
+
+## Principle 1: fewer, task-shaped tools
+
+Wrapping every REST endpoint as a tool gives the agent dozens of low-level choices. Instead, build tools around **tasks the agent actually performs**:
+
+| Endpoint-shaped (worse) | Task-shaped (better) |
+|---|---|
+| `get_customer`, `list_orders`, `get_order_items`, `get_shipments` | `get_customer_order_summary(customer_id)` |
+| `list_users` then filter in context | `search_users(query, limit)` |
+| `read_file` on every file to find a function | `search_code(pattern)` |
+
+Fewer tools also mean less confusion about which to pick, and fewer tokens spent on tool definitions every call.
+
+## Principle 2: descriptions are prompts
+
+Write each description as if onboarding a new colleague:
+
+```json
+{
+  "name": "billing_refund_order",
+  "description": "Refund all or part of a paid order to the original payment method. Use only after confirming the order ID and amount with the user. Amounts are in the order's currency. Fails if the order is older than 180 days; in that case tell the user a human agent must handle it.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "order_id": { "type": "string", "description": "Like ORD-123456" },
+      "amount": { "type": "number", "description": "Amount to refund; omit for a full refund" },
+      "idempotency_key": { "type": "string", "description": "Reuse the same key if you retry" }
+    },
+    "required": ["order_id", "idempotency_key"]
+  }
+}
+```
+
+- **Namespace** names by system (`billing_`, `crm_`) so similar tools don't collide, especially across MCP servers.
+- Say **when** to use it, **what** it returns, and **limits**.
+- Use unambiguous parameter names (`customer_email`, not `user`), enums for fixed choices, and formats in descriptions.
+
+## Principle 3: return what matters, in few tokens
+
+- **Paginate and truncate** by default, and say so: "Showing 20 of 1,180. Filter by date to narrow."
+- Return **human-meaningful fields** (names, titles, statuses) rather than internal UUIDs and dozens of unused columns.
+- Offer a `response_format` such as `concise` or `detailed` when both are useful.
+- Never return secrets, tokens or other customers' data, even if the backend sends them.
+
+## Principle 4: errors that teach
+
+An error is feedback the model will act on in its next step. Compare:
+
+| Unhelpful | Helpful |
+|---|---|
+| `500 Internal Server Error` | `Order ORD-12 not found. Order IDs look like ORD-123456; ask the user to check it.` |
+| `ValidationError` | `'date' must be YYYY-MM-DD; got '12/03/2026'.` |
+| (silent empty list) | `No orders for that email. The customer may have used a different email; try search_customers.` |
+
+## Principle 5: safe by construction
+
+- **Idempotency**: agents retry. Any tool with side effects (payments, emails, tickets) takes an idempotency key, so a retry doesn't do it twice.
+- **Run with the user's permissions**, never a superuser service account. The tool enforces access, not the prompt.
+- **Separate read and write tools**, so you can give an agent read-only access, or require approval only for writes.
+- **Validate inputs** in code: types, ranges, allowed values. The schema is a hint to the model, not a security boundary.
+- **Timeouts** on every tool, and a clear error when they fire.
+
+<MentalModel>
+Designing a tool is like **writing the instructions on a vending machine for someone who reads every word literally and is charged per word read**. Clear labels, few buttons, a coin return that explains what went wrong, and a machine that doesn't dispense two drinks when the button is pressed twice.
+</MentalModel>
+
+## Test tools like you'd test an API
+
+Run real tasks through the agent and read the transcripts. Look for wrong tool choices, malformed arguments, repeated calls, and responses that blew up the context. Fix the description or the tool, re-run the eval, and compare. Many teams find that improving tool descriptions moves task success more than changing the model.
+
+## In production
+
+<ErrorCase
+  error="Tool output overflows the context"
+  symptom="The agent fails or degrades right after one tool call; logs show a huge tool result."
+  cause="The tool returns unbounded data (a whole table, a full log, a large file)."
+  fix="Paginate, truncate with a clear note, add filter parameters, and summarise large results in the handler."
+  prevent="Set a token ceiling per tool response and test with the largest realistic data."
+/>
+
+<ErrorCase
+  error="Duplicate side effects on retry"
+  symptom="Two refunds, two emails or two tickets for one request."
+  cause="The agent retried after a timeout; the tool had no idempotency key."
+  fix="Require an idempotency key on write tools and deduplicate on the server side."
+  prevent="Treat every write tool like a public payments API: assume it will be called twice."
+/>
+
+<ErrorCase
+  error="Agent picks the wrong one of two similar tools"
+  symptom="search_docs is used where search_tickets was needed, or the reverse."
+  cause="Overlapping names and vague descriptions."
+  fix="Rename with namespaces, state when to use each, and merge tools that overlap."
+  prevent="Include tool-choice cases in evals and check them on every change."
+/>
+
+<WhatHappens
+  question="What happens if a tool's backend returns an empty list for an invalid filter instead of an error?"
+  answer="The model concludes there is no data and confidently tells the user so. Silent empties are the most misleading result a tool can give. Return an explicit message saying the filter was invalid, or that nothing matched and what to try next."
+/>
+
+<WhatHappens
+  question="What happens if you give an agent a tool that runs any SQL against production with a service account?"
+  answer="One prompt injection, or one bad guess, can read every customer's data or drop a table. Offer narrow, parameterised, read-only tools that run with the requesting user's permissions; put writes behind specific tools with approval."
+/>
+
+<Quiz
+  question="An agent keeps calling a search tool with the wrong date format. What's the best fix?"
+  options={["Switch to a larger model", "State the format in the parameter description and return an error that shows the expected format", "Remove the date parameter", "Add 'be careful with dates' to the system prompt"]}
+  answer={1}
+  explanation="The tool's description and error messages are where the model learns how to call it. An error that shows the expected format lets it recover on the next step."
+/>
+
+<Quiz
+  question="Why should write tools take an idempotency key?"
+  options={["It makes the model faster", "Agents retry after timeouts and errors, and the key stops a retry from repeating the side effect", "It's required by JSON Schema", "It hides the tool from other users"]}
+  answer={1}
+  explanation="Retries are normal in agent loops. Without idempotency, a timed-out but successful refund gets done twice when the agent tries again."
+/>
+
+<SeniorLens>
+Seniors treat tools as a **product surface with a security boundary**. They design them task-first, budget their output tokens, write errors as recovery instructions, make writes idempotent and permission-scoped, and evaluate tool choice like any other quality metric. In interviews, mentioning that the schema is not a security boundary, and that tools must run with the end user's permissions, separates people who've shipped agents from people who've demoed them.
+</SeniorLens>
+
+<KeyTakeaways>
+- To the model, a tool is just its name, description and schema: write them like prompts
+- Few task-shaped tools beat many endpoint wrappers
+- Paginate and truncate; return meaningful fields; say when results are partial
+- Errors should tell the model how to recover
+- Write tools: idempotency keys, user-scoped permissions, validation in code
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: Writing effective tools for AI agents](https://www.anthropic.com/engineering/writing-tools-for-agents)**: namespacing, token-efficient responses and evaluating tools.
+- **[Tool use with Claude](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview)**: how tool definitions, calls and results work in the API.
+- **[Stripe: idempotent requests](https://docs.stripe.com/api/idempotent_requests)**: the classic design for safe retries.
+</GoDeeper>

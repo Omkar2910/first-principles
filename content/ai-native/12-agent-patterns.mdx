@@ -1,0 +1,172 @@
+---
+section: Agents
+title: Agent and Workflow Patterns
+description: Prompt chaining, routing, parallelization, orchestrator-workers and evaluator-optimizer, and when you don't need an agent at all.
+minutes: 15
+level: mid
+---
+
+<ConceptFirst>
+Not every AI feature should be an autonomous agent. Most production systems are **workflows**: fixed steps written in code, with a model call at some of them. A few are **agents**: the model decides the steps itself, in a loop, using tools. Between those two ends sit five reusable patterns. Picking the simplest pattern that solves the problem is the most important design decision in an AI system, because every step of autonomy you add costs predictability, latency and money.
+</ConceptFirst>
+
+<Diagram
+  caption="From most predictable to most autonomous."
+  code={`flowchart LR
+    A[Single call] --> B[Prompt chaining]
+    B --> C[Routing]
+    C --> D[Parallelization]
+    D --> E[Orchestrator-workers]
+    E --> F[Evaluator-optimizer]
+    F --> G[Autonomous agent]`}
+/>
+
+<Problem>
+A team builds a "fully agentic" invoice processor: one agent with 25 tools, told to "process the invoice". It works in demos. In production it sometimes skips validation, sometimes calls the payment tool twice, and each invoice costs 40 model calls. The actual process was always the same five steps: extract, validate, match to a purchase order, flag exceptions, post. A workflow with three model calls would have been faster, cheaper and auditable.
+</Problem>
+
+## Workflows vs agents
+
+| | Workflow | Agent |
+|---|---|---|
+| **Who decides the steps** | Your code | The model |
+| **Predictability** | High: same path every time | Lower: path varies per input |
+| **Cost and latency** | Known in advance | Variable, often higher |
+| **Good for** | Well-understood processes | Open-ended tasks where steps can't be known in advance (coding, research) |
+| **Testing** | Unit-test each step | Needs end-to-end evals over many runs |
+
+**Rule:** start with a single call plus good retrieval. Add steps only when evals show you need them.
+
+## The five patterns
+
+### 1. Prompt chaining
+
+Split a task into fixed steps; each call works on the previous output. Add **gates** (checks in code) between steps.
+
+```text
+draft outline → [check: has required sections?] → write sections → translate
+```
+
+Use when a task splits cleanly into stages and each stage is easier for the model than the whole.
+
+### 2. Routing
+
+Classify the input, then send it to a specialised prompt, tool set or model. A cheap model can route, and an expensive one handles only the hard cases.
+
+```text
+support message → classifier → {refund flow | technical flow | sales flow | human}
+```
+
+### 3. Parallelization
+
+Run calls at the same time and combine:
+
+- **Sectioning**: independent subtasks in parallel (check a contract for 6 risk types at once).
+- **Voting**: run the same task several times and take the majority, for higher confidence on hard judgments.
+
+### 4. Orchestrator-workers
+
+A central model breaks a task into subtasks **it decides at runtime**, hands them to workers, and combines results. Unlike sectioning, the subtasks aren't known in advance. Coding agents changing several files, and research systems searching several angles, work this way. See [Multi-agent systems](/tracks/ai-native/multi-agent-systems).
+
+### 5. Evaluator-optimizer
+
+One call produces, another evaluates against clear criteria and gives feedback, and the loop repeats until the evaluator passes it or a limit is hit. Good when quality can be judged clearly (translation, code that must pass tests, a summary that must include specific facts).
+
+<StepThrough
+  caption="Evaluator-optimizer: generate, judge, improve, with a hard stop."
+  code={`flowchart LR
+    T[Task] --> G[Generator writes a draft]
+    G --> E{Evaluator: meets criteria?}
+    E -->|No: feedback| G
+    E -->|Yes| O[Accept output]
+    E -->|Max rounds reached| H[Return best draft and flag it]`}
+  steps={[
+    { title: "Generate", body: "The generator writes a first attempt from the task and any feedback so far.", highlight: ["T", "G"] },
+    { title: "Evaluate", body: "A separate prompt (or code, such as running tests) checks the draft against explicit criteria. Specific criteria matter: 'is it good?' produces vague feedback.", highlight: ["E"] },
+    { title: "Improve", body: "Feedback goes back to the generator. Each round costs another two calls, so it must actually improve the result.", highlight: ["G", "E"] },
+    { title: "Stop", body: "Accept when criteria pass. Always cap the rounds, and flag outputs that hit the cap instead of pretending they passed.", highlight: ["O", "H"] },
+  ]}
+/>
+
+## Autonomous agents
+
+An agent is a model using tools in a loop, deciding its own next step, until done (see [Tool use and agents](/tracks/ai-native/tool-use-and-agents)). Use one when:
+
+- The number and order of steps can't be predicted.
+- You trust the model's decisions in this domain, backed by evals.
+- The environment gives **feedback** each step (test results, tool errors, search results).
+- You have **guardrails**: step limits, cost limits, sandboxing, approval for risky actions.
+
+<MentalModel>
+A workflow is an **assembly line**: each station does one thing, in order, and you can inspect each station. An agent is a **skilled contractor** you hand a goal to: flexible and able to handle surprises, but you can't predict exactly what they'll do, so you set a budget, define what they may touch, and check the work. You don't hire a contractor to tighten the same bolt 10,000 times a day.
+</MentalModel>
+
+## Choosing a pattern
+
+| Situation | Pattern |
+|---|---|
+| Fixed sequence of stages | Prompt chaining |
+| Inputs fall into distinct categories | Routing |
+| Independent checks on the same input | Parallelization (sectioning) |
+| A hard judgment where one run isn't reliable | Parallelization (voting) |
+| Subtasks only knowable after looking at the input | Orchestrator-workers |
+| Clear quality criteria and room to iterate | Evaluator-optimizer |
+| Open-ended, multi-step, with feedback from the environment | Autonomous agent |
+
+## In production
+
+<ErrorCase
+  error="Agent used where a workflow fits"
+  symptom="Inconsistent results for identical inputs; high and unpredictable cost per task; hard to audit."
+  cause="An autonomous agent decides steps that are actually fixed by the business process."
+  fix="Encode the fixed steps as a workflow in code; keep model calls for the parts that need judgment."
+  prevent="Before building an agent, write down the steps. If you can, it's probably a workflow."
+/>
+
+<ErrorCase
+  error="Evaluator-optimizer loop never converges"
+  symptom="Each task takes 10 rounds and the output barely improves; cost per task explodes."
+  cause="Vague criteria ('make it better') or an evaluator that always finds something to criticise."
+  fix="Make criteria specific and checkable; cap rounds at 2–3; accept the best draft and flag it."
+  prevent="Measure quality per round in evals; if round 3 doesn't beat round 2, stop at 2."
+/>
+
+<WhatHappens
+  question="What happens if you route with a cheap model and it misclassifies 5% of requests?"
+  answer="Those requests go to the wrong specialised flow and get confident, wrong answers. Mitigate with a fallback 'unsure' route to a general flow or a human, log routing decisions, and include routing accuracy in evals."
+/>
+
+<WhatHappens
+  question="What happens to latency if you chain five sequential model calls, each taking 2 seconds?"
+  answer="Ten seconds before the user sees a final answer. Run independent steps in parallel, use smaller models for simple steps, stream the last step, or merge steps that didn't need separating."
+/>
+
+<Quiz
+  question="Every incoming invoice goes through the same five steps: extract, validate, match, flag, post. Which design fits best?"
+  options={["An autonomous agent with all five tools", "A workflow in code with model calls only where judgment is needed", "Five agents talking to each other", "One giant prompt that does everything"]}
+  answer={1}
+  explanation="Fixed, known steps make this a workflow. It's cheaper, faster, testable step by step and auditable. An agent adds variability with no benefit here."
+/>
+
+<Quiz
+  question="What separates orchestrator-workers from parallel sectioning?"
+  options={["Orchestrator-workers uses more expensive models", "In orchestrator-workers the subtasks are decided at runtime by the model; in sectioning they're fixed in code", "Sectioning can't run in parallel", "There's no difference"]}
+  answer={1}
+  explanation="Sectioning splits a task into subtasks you defined in advance. An orchestrator looks at each input and decides which subtasks are needed, which is why it suits coding and research."
+/>
+
+<SeniorLens>
+When an interviewer says "design an agent for X", the senior move is to first ask whether it needs to be an agent. Walk the ladder: single call → workflow pattern → agent, and justify each step up with a property of the task (unknown steps, environmental feedback). Then show you've thought about **control**: step and cost caps, which actions need approval, and how you'd evaluate a system whose path varies per run.
+</SeniorLens>
+
+<KeyTakeaways>
+- Workflows: code decides the steps. Agents: the model decides. Prefer the simplest that works
+- Five patterns: chaining, routing, parallelization, orchestrator-workers, evaluator-optimizer
+- Use an agent only when steps can't be predicted and the environment gives feedback
+- Always cap loops, rounds and cost
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: Building effective agents](https://www.anthropic.com/research/building-effective-agents)**: the source of these patterns, with guidance on when to use each.
+- **[Anthropic cookbook: agent patterns](https://github.com/anthropics/claude-cookbooks/tree/main/patterns/agents)**: reference implementations of each workflow.
+</GoDeeper>

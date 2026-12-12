@@ -1,0 +1,114 @@
+---
+section: Context engineering
+title: Long Context vs RAG
+description: When to put whole documents in the window, when to retrieve, and how cost, latency, accuracy and freshness decide.
+minutes: 10
+level: mid
+---
+
+<ConceptFirst>
+Modern models accept hundreds of thousands of tokens, so a fair question is: why retrieve at all? Why not paste the whole manual into every call? Sometimes that is the right answer. **Long context** is simpler and sees everything; **RAG** is cheaper, faster, scales past any window and can respect permissions. The choice comes down to how big the knowledge is, how often it's asked about, how fast it changes and who may see what.
+</ConceptFirst>
+
+<Diagram
+  caption="A quick decision path. Most real systems end up hybrid."
+  code={`flowchart TD
+    A{Does the knowledge fit comfortably in the window?} -->|No| R[RAG]
+    A -->|Yes| B{Asked about many times a day?}
+    B -->|Yes, same documents| C[Long context + prompt caching]
+    B -->|Rarely| D[Long context per request]
+    C --> E{Different users see different documents?}
+    D --> E
+    E -->|Yes| R2[RAG with access filtering]
+    E -->|No| OK[Long context is fine]`}
+/>
+
+<Problem>
+A team puts a 300-page product manual (about 150,000 tokens) into every chatbot call because "the model can handle it". It answers well. Then the bill arrives: 10,000 questions a day times 150,000 input tokens is 1.5 billion input tokens a day, and every answer takes several seconds before the first token appears. A retrieval design would send about 4,000 tokens per question. The long-context version wasn't wrong. It was the wrong default at that scale.
+</Problem>
+
+## The trade-offs
+
+| | Long context | RAG |
+|---|---|---|
+| **Simplicity** | Very simple: no index, no chunking | More moving parts: ingestion, index, retrieval, reranking |
+| **Cost per call** | High (every token, every call), much lower with caching | Low (only retrieved chunks) |
+| **Latency** | Higher time to first token on big inputs | Retrieval adds tens to hundreds of ms, but the prompt is small |
+| **Scale of knowledge** | Bounded by the window | Effectively unbounded |
+| **Cross-document reasoning** | Strong: the model sees everything at once | Weak if the needed pieces aren't all retrieved |
+| **Freshness** | Load the latest file each call | Depends on re-indexing |
+| **Permissions** | Hard: one window, one audience | Natural: filter chunks per user |
+| **Failure mode** | Context rot: misses facts in the middle | Retrieval misses: the fact never arrives |
+
+## When long context wins
+
+- **One document, deep questions**: "Compare the indemnity clauses in this contract with our standard terms." The model needs the whole thing.
+- **Small, stable knowledge**: a 20-page policy everyone can see. Put it in the system prompt and **cache it**.
+- **Low volume**: a few hundred calls a day. Engineering a RAG pipeline costs more than the tokens.
+- **Prototyping**: start with long context to learn what users ask, then add retrieval where it pays.
+
+## When RAG wins
+
+- The corpus is larger than any window (wikis, ticket history, code across many repos).
+- High volume, where per-call tokens dominate cost.
+- Users have **different permissions**.
+- Content changes constantly and must be quoted with a source and a date.
+
+## The hybrid most teams land on
+
+1. A small, always-relevant core in the cached system prompt (rules, glossary, the top 10 FAQs).
+2. Retrieval for everything else.
+3. Once retrieval finds the right document, load the **whole document or section** (not just the chunk) for questions that need surrounding context.
+
+<MentalModel>
+Long context is **handing someone the whole binder** and asking a question. Great when the binder is thin and you ask often enough that they keep it open on the desk (caching). RAG is a **research assistant who fetches the right pages from a warehouse**. You need the assistant once the warehouse exists, or when some shelves are locked for some people.
+</MentalModel>
+
+<ErrorCase
+  error="Long-context bill shock"
+  symptom="Costs grow linearly with traffic far beyond the estimate; time to first token is several seconds."
+  cause="A large, unchanging document is resent uncached on every call."
+  fix="Put stable content first and enable prompt caching, or move to retrieval for large or rarely needed content."
+  prevent="Estimate tokens per call times calls per day before launch, and alert on cost per request."
+/>
+
+<WhatHappens
+  question="What happens if you put documents with different access levels into one long context and tell the model 'only use documents this user may see'?"
+  answer="You've turned an access-control rule into a suggestion. The model may follow it most of the time, but any prompt injection or ambiguity can leak restricted content. Permissions must be enforced in code before content reaches the window."
+/>
+
+<WhatHappens
+  question="What happens to a long-context design when the corpus grows from 200 pages to 20,000?"
+  answer="It stops fitting, and long before that it gets slow, expensive and less accurate. You'll need retrieval anyway, so design the ingestion path early if growth is likely."
+/>
+
+<Quiz
+  question="A legal team asks detailed questions about one 80-page contract at a time, about 50 times a day. What's a sensible design?"
+  options={["Chunk every contract into a vector database first", "Put the whole contract in context, with prompt caching while a user asks several questions about it", "Fine-tune a model on the contract", "Only send the contract's table of contents"]}
+  answer={1}
+  explanation="One document, deep cross-clause questions and modest volume favour long context. Caching cuts the cost of repeated questions. Chunking would risk missing clauses the answer depends on."
+/>
+
+<Quiz
+  question="Which requirement most strongly pushes you toward RAG over long context?"
+  options={["Answers must be in a formal tone", "Different users may only see different subsets of the documents", "The documents are in English", "The model must cite page numbers"]}
+  answer={1}
+  explanation="Per-user permissions need per-request filtering of content, which retrieval does naturally. Tone and citations are possible either way."
+/>
+
+<SeniorLens>
+Interviewers ask this to see whether you reason with numbers. State the corpus size in tokens, the calls per day and the cost per call each way, then add permissions and freshness. "Long context first to learn, retrieval when volume, size or access control demands it" is a mature answer, and so is naming the hybrid: cached core plus retrieval plus whole-document expansion.
+</SeniorLens>
+
+<KeyTakeaways>
+- Long context is simpler and reasons across everything; RAG is cheaper, scales and handles permissions
+- Do the math: tokens per call × calls per day
+- Caching makes long context viable for stable, frequently used content
+- Permissions belong in code before the window, never in an instruction to the model
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: long context prompting tips](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/long-context-tips)**: structuring very long inputs.
+- **[Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)**: what makes repeated long contexts affordable.
+- **[Lost in the Middle](https://arxiv.org/abs/2307.03172)**: why long-context accuracy isn't uniform.
+</GoDeeper>

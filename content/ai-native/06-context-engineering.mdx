@@ -1,0 +1,154 @@
+---
+section: Context engineering
+title: Context Engineering
+description: Deciding what goes into the context window, in what order, and what stays out: just-in-time retrieval, compaction, memory and context rot.
+minutes: 14
+level: mid
+---
+
+<ConceptFirst>
+A model can only use what is in its context window right now. **Context engineering** is the job of deciding, for every call, which instructions, facts, tool results and history go into that window, in what order, and what gets left out. A good prompt is one part of it. Most quality problems in agents and RAG systems are context problems: the right fact never arrived, or it arrived buried under ten thousand tokens of noise.
+</ConceptFirst>
+
+<Diagram
+  caption="Everything competing for one context window. The engineer decides what gets in."
+  code={`flowchart LR
+    SYS[System prompt and rules] --> W
+    TOOLS[Tool definitions] --> W
+    MEM[Memory and notes] --> W
+    RET[Retrieved documents] --> W
+    HIST[Conversation history] --> W
+    RES[Tool results] --> W
+    W{{Context window}} --> M[Model]
+    M --> OUT[Next response or tool call]`}
+/>
+
+<Problem>
+An agent works well for the first ten steps of a task, then starts repeating itself, forgets a constraint you gave it at the start, and calls the wrong tool. Nothing changed in the prompt. What changed is the window: it filled up with old tool output, stack traces and file listings, and the instruction that mattered is now one line among 80,000 tokens. Bigger context windows don't fix this. Deciding what goes in does.
+</Problem>
+
+## Why "more context" isn't better
+
+Models have a limited **attention budget**. Every token in the window competes for it. As the window grows, models get worse at finding and using any single fact in it. This is often called **context rot**, and research such as "Lost in the Middle" (Liu et al., 2023) showed models use facts at the start and end of a long context more reliably than facts in the middle.
+
+So the goal is not "fit as much as possible". It is **the smallest set of high-signal tokens that makes the right next step likely**.
+
+| Too little context | Too much context |
+|---|---|
+| The model guesses, hallucinates or asks for things it should already know | The model misses the important line, follows stale instructions, costs more and runs slower |
+
+## The parts of a context window
+
+1. **System prompt**: role, rules, output contract. Written at the right altitude: specific enough to guide behavior, general enough not to be a brittle list of if-then rules.
+2. **Tool definitions**: names, descriptions and schemas. These are context too; 40 vaguely described tools cost tokens on every call and confuse tool choice.
+3. **Examples**: a few diverse, canonical examples beat a long list of edge cases.
+4. **Retrieved knowledge**: documents, code, records fetched for this request.
+5. **History and tool results**: what has happened so far. The part that grows without limit if you let it.
+6. **Memory**: durable notes the agent or the user saved earlier.
+
+## Strategy 1: retrieve just in time
+
+Instead of loading everything up front, give the agent **lightweight references** (file paths, document IDs, a search tool) and let it pull in details when it needs them. A coding agent doesn't read the whole repository; it lists files, searches with grep, and opens the three that matter.
+
+- **Up-front retrieval** (classic RAG): fast and predictable; good when the question clearly maps to a few documents.
+- **Just-in-time retrieval** (agentic search): slower, but the agent explores and only keeps what's relevant; good for open-ended tasks.
+- Many systems do both: load a small, always-useful core (project rules, a map of the codebase), then explore.
+
+## Strategy 2: compaction
+
+When the history gets long, **summarize it and start a fresh window with the summary**. Keep decisions, open issues, constraints and the current plan; drop raw tool output that has already been acted on.
+
+<StepThrough
+  caption="Compaction: keep the conclusions, drop the transcript."
+  code={`flowchart LR
+    A[Long history: 150k tokens] --> B[Summarise: decisions, constraints, open issues, next steps]
+    B --> C[New window: system prompt + summary + last few turns]
+    C --> D[Agent continues the task]`}
+  steps={[
+    { title: "The window is nearly full", body: "Old file listings, logs and tool results crowd out the instructions. Quality starts to drop before the hard limit is reached.", highlight: ["A"] },
+    { title: "Summarise with care", body: "Ask the model (or a cheaper one) to write a structured summary. Keep **what was decided and why**, constraints from the user, unresolved bugs and the plan. Drop raw outputs that were already acted on.", highlight: ["B"] },
+    { title: "Start fresh", body: "The new window holds the system prompt, the summary and the most recent turns. It's small again, so attention is sharp again.", highlight: ["C"] },
+    { title: "Carry on", body: "The agent continues. The risk is a lossy summary that dropped a subtle constraint, so test compaction prompts on real long sessions.", highlight: ["D"] },
+  ]}
+/>
+
+A cheap form of compaction is **clearing old tool results**: once the agent has read and acted on a 5,000-line log, the raw log rarely needs to stay in the window.
+
+## Strategy 3: structured notes and memory
+
+Let the agent **write notes outside the window** and read them back later: a `progress.md`, a to-do list, a decisions log. The notes persist across compactions and even across sessions, and they're readable by humans. This is how long tasks survive a reset (see [Long-running agents](/tracks/ai-native/long-running-agents)).
+
+User-level **memory** works the same way: a small store of durable facts ("prefers Java examples", "project uses PostgreSQL 16") that is loaded when relevant, not dumped into every call.
+
+## Strategy 4: isolate with subagents
+
+Give a focused subtask to a **subagent with its own clean window**. It may read 50 files, but it returns a one-page answer. The main agent's window only receives the conclusion. See [Multi-agent systems](/tracks/ai-native/multi-agent-systems).
+
+<MentalModel>
+Think of the context window as **the desk of a brilliant consultant who forgets everything when they leave the room**. Before each meeting you choose which papers to put on the desk. Dump the whole filing cabinet on it and they can't find the contract. Give them only the contract, the client's two constraints and a sticky note saying where the archive is, and they do great work. Compaction is clearing the desk and leaving a one-page brief; memory is the notebook they're allowed to keep.
+</MentalModel>
+
+## Ordering and structure
+
+- Put **stable content first** (system prompt, tool definitions, long reference documents) and **changing content last**. This also makes [prompt caching](/tracks/ai-native/cost-and-latency-engineering) work.
+- Put long documents **before** the question about them, and repeat the key instruction near the end for very long contexts.
+- Use clear structure (headings or XML-style tags like `<ticket>`, `<policy>`) so the model can tell instructions from data. This also limits prompt injection from documents.
+
+## In production
+
+<ErrorCase
+  error="Agent quality degrades over long sessions"
+  symptom="After 30–40 steps the agent repeats actions, ignores an early instruction, or edits the wrong file."
+  cause="The window filled with stale tool output; early instructions lost attention (context rot)."
+  fix="Clear old tool results, compact the history into a structured summary, and restate active constraints in the summary."
+  prevent={["Track context size per step in traces and alert well before the limit", "Have the agent keep a progress file it rereads after compaction"]}
+/>
+
+<ErrorCase
+  error="Retrieved documents crowd out the answer"
+  symptom="A RAG answer cites the wrong policy even though the right one was retrieved."
+  cause="Twenty chunks were stuffed into the prompt; the right one sat in the middle, surrounded by near-duplicates."
+  fix="Retrieve more, then rerank and keep the top few; deduplicate; order by relevance."
+  prevent="Measure answer quality against the number of chunks; more is often worse past a point."
+/>
+
+<WhatHappens
+  question="What happens if you put the user's question first and a 60-page contract after it?"
+  answer="It often still works, but accuracy on long documents is usually better with the document first and the question last, and the question near the end is closest to where the model generates. It also breaks prompt caching, because the changing part (the question) comes before the stable part (the contract)."
+/>
+
+<WhatHappens
+  question="What happens if every tool result is kept verbatim for the whole session?"
+  answer={["The window grows with every step, cost per step rises, latency rises, and eventually you hit the limit.", "Long before that, quality drops: the model has to find today's relevant line among hundreds of old ones. Clear or summarize results once they've been acted on."]}
+/>
+
+<Quiz
+  question="An agent forgets an instruction from the start of a long session. Which fix addresses the cause rather than the symptom?"
+  options={["Switch to a model with a larger context window", "Repeat the instruction in every user message", "Compact the history into a summary that keeps active constraints, and clear stale tool output", "Lower the temperature"]}
+  answer={2}
+  explanation="The cause is a crowded window where the instruction lost attention. Compaction plus clearing stale output gives it back. A bigger window delays the problem and usually makes context rot worse, not better."
+/>
+
+<Quiz
+  question="Which ordering best supports both accuracy and prompt caching?"
+  options={["Stable system prompt and reference documents first, the changing question last", "The user's question first, then everything else", "Tool results first, system prompt last", "Order doesn't matter to models"]}
+  answer={0}
+  explanation="Caching reuses an identical prefix, so stable content must come first. Long documents before the question also tend to give better answers."
+/>
+
+<SeniorLens>
+Seniors treat the context window as a **budget with an owner**. They can say, for any agent, roughly how many tokens go to rules, tools, retrieved data and history, and they watch that in traces. They push back on "just give it a bigger window" and ask what's actually in it. In interviews, the strong signal is naming the strategies (just-in-time retrieval, compaction, notes, subagent isolation) **and** their costs: lossy summaries, extra latency from exploration, and token multiplication from subagents.
+</SeniorLens>
+
+<KeyTakeaways>
+- The goal is the smallest set of high-signal tokens, not the largest window
+- Context rot: as the window fills, any single fact gets harder for the model to use
+- Four strategies: retrieve just in time, compact, keep notes outside the window, isolate work in subagents
+- Stable content first, changing content last: better accuracy and working prompt caching
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)**: the attention budget, compaction, structured notes and sub-agent isolation, from the team that builds Claude Code.
+- **[Lost in the Middle: How Language Models Use Long Contexts](https://arxiv.org/abs/2307.03172)** (Liu et al.): the evidence that position in a long context matters.
+- **[Anthropic: long context prompting tips](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/long-context-tips)**: where to put documents and questions.
+</GoDeeper>
