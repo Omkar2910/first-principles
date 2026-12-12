@@ -1,0 +1,162 @@
+---
+section: Coding agents and the AI SDLC
+title: AI Across the Software Lifecycle
+description: How AI changes the work of BAs, designers, developers, testers and operators; the artifacts and gates of an AI-native SDLC; rollout in phases; and metrics that show real benefit.
+minutes: 13
+level: senior
+---
+
+<ConceptFirst>
+Using a coding assistant makes one person faster at one step. An **AI-native SDLC** redesigns the whole flow so AI helps at every stage, from refining a requirement to running the service, and so the stages hand work to each other through clear artifacts. People move from producing every artifact to **directing and reviewing** them. Done well, cycle time drops and quality holds. Done badly, you get faster production of things nobody checked.
+</ConceptFirst>
+
+<Diagram
+  caption="Each stage produces a reviewed artifact that becomes the next stage's context."
+  code={`flowchart LR
+    BA[Refinement: BA and PO] -->|story + acceptance scenarios| DS[Design: UX and architecture]
+    DS -->|design notes + spec| DEV[Build: developers + coding agents]
+    DEV -->|code + tests + PR| QA[Verify: QA + test agents]
+    QA -->|test reports| OPS[Release and operate]
+    OPS -->|incidents + metrics| BA
+    G1{{Human gate}} -.-> DS
+    G2{{Human gate}} -.-> DEV
+    G3{{Human gate}} -.-> OPS`}
+/>
+
+<Problem>
+A company gives every developer a coding assistant and declares itself "AI-native". Six months later, developers say they're faster, but releases aren't: requirements still arrive vague, reviewers are overwhelmed by larger PRs, QA is the new bottleneck, and nobody can show a number that moved. Speeding up one stage just moved the queue to the next.
+</Problem>
+
+## What changes for each role
+
+| Role | AI helps with | The human's job becomes |
+|---|---|---|
+| **BA / product owner** | Drafting stories from call notes, finding gaps and edge cases, writing acceptance scenarios | Deciding scope and priority; owning the "what" and "why" |
+| **Designer / architect** | Generating options, mock-ups, comparing designs against principles | Choosing, and keeping the system coherent |
+| **Tech lead** | Drafting plans, reviewing against standards, impact analysis | Setting principles and context; approving plans |
+| **Developer** | Implementing tasks, writing tests, refactoring, explaining code | Directing agents, reviewing code against the spec, handling the hard parts |
+| **QA** | Generating test cases from scenarios, exploring the app, writing automation | Designing the test strategy; judging risk; exploratory testing |
+| **Ops / SRE** | Summarising alerts, suggesting causes, drafting runbooks and postmortems | Deciding and acting on production; approving risky changes |
+
+## The artifacts are the interfaces
+
+AI-native delivery works when every stage writes an artifact the next stage (human or agent) can use as context:
+
+1. **Story with acceptance scenarios** (from refinement).
+2. **Spec and design notes** (see [Spec-driven development](/tracks/ai-native/spec-driven-development)).
+3. **Plan and tasks**.
+4. **Code, tests and a PR** that links back to the spec.
+5. **Test report** mapping scenarios to results.
+6. **Release notes and runbook updates**.
+7. **Incident records**, which feed back into context and requirements.
+
+Store them as markdown in the repository (or linked from it), so they're versioned, diffable and readable by agents.
+
+## Gates: where people must decide
+
+- **Before build**: a person approves the spec and plan.
+- **Before merge**: a person reviews the PR against the spec; automated checks (tests, security scans) must pass.
+- **Before production**: release approval follows your existing change process.
+
+Gates keep accountability with people. Agent autonomy can grow inside each stage (see [Human in the loop](/tracks/ai-native/human-in-the-loop)), but the gates move only with evidence.
+
+## Rolling it out
+
+<StepThrough
+  caption="A phased rollout: prove value small, then scale."
+  code={`flowchart LR
+    P0[Phase 0: baseline metrics] --> P1[Phase 1: pilot teams, assisted]
+    P1 --> P2[Phase 2: shared kit and context, more teams]
+    P2 --> P3[Phase 3: agents own whole tasks with review]
+    P3 --> P4[Phase 4: automated flows for narrow task types]`}
+  steps={[
+    { title: "Measure first", body: "Record cycle time, lead time, review time, defect escape rate and change failure rate for a few teams before anything changes. Without a baseline, every claim later is anecdote.", highlight: ["P0"] },
+    { title: "Pilot", body: "A few volunteer teams use the workflow on real stories, with coaching. Collect friction: unclear prompts, slow tests, missing context.", highlight: ["P1"] },
+    { title: "Package what worked", body: "Turn the pilot's lessons into a reusable kit: templates, project rules, context generation, approved tools. Train champions in each team.", highlight: ["P2"] },
+    { title: "Raise autonomy", body: "For task types with good results, agents complete whole tasks and open PRs; people review.", highlight: ["P3"] },
+    { title: "Automate narrowly", body: "Only for well-understood, low-risk task types (dependency bumps, formatting, simple test additions) with strong checks and monitoring.", highlight: ["P4"] },
+  ]}
+/>
+
+## Measure outcomes, not activity
+
+| Weak metric | Why it misleads | Better metric |
+|---|---|---|
+| Lines of code written by AI | More code isn't better code | Lead time from story to production |
+| Number of prompts or seats active | Usage isn't value | Cycle time per story size |
+| "Developers feel faster" | Self-reports overstate gains | Review time and PR size |
+| | | Defect escape rate and change failure rate (quality held?) |
+| | | Rework: PRs reopened, reverts |
+
+The DORA metrics (deployment frequency, change lead time, change failure rate, failed deployment recovery time, and more recently rework rate) are a good, widely understood backbone. Report quality alongside speed, always.
+
+## Risks to manage
+
+- **Review overload**: agents produce code faster than people can review it. Keep PRs small; use AI to pre-review; invest in tests.
+- **Skill erosion**: juniors who only accept agent output don't learn. Pair, explain, and keep some work hands-on.
+- **Data and IP**: which code and data may go to which models, under which agreements. Settle it with legal and security before scaling.
+- **Tool lock-in**: keep artifacts in plain files and context in neutral formats, so you can change tools.
+
+<MentalModel>
+Adding AI to one stage is like **putting a faster machine in the middle of a factory line**: the line doesn't speed up, the pile just moves to the next station. An AI-native SDLC redesigns the line: standard containers between stations (artifacts), inspection points that stay (gates), and measuring finished goods per day, not how fast one machine spins.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="Faster coding, no faster delivery"
+  symptom="Developers report big gains; lead time and release frequency don't change."
+  cause="Bottlenecks moved to refinement, review and QA; only one stage was optimised."
+  fix="Map the whole value stream, measure each stage's wait time, and apply AI where the queue is."
+  prevent="Track lead time end to end from the start of the rollout."
+/>
+
+<ErrorCase
+  error="Quality drops after adoption"
+  symptom="More bugs reach production; reverts increase."
+  cause="Larger, AI-written PRs reviewed less carefully; tests not keeping up."
+  fix="Cap PR size, require tests per acceptance scenario, add automated review and security scanning."
+  prevent="Report change failure rate next to every speed metric."
+/>
+
+<WhatHappens
+  question="What happens if leadership measures adoption success by the percentage of code written by AI?"
+  answer="Teams optimise for the number: more generated code, bigger PRs, less pushback on low-quality output. Measure lead time, review time and change failure rate instead, so speed and quality are judged together."
+/>
+
+<WhatHappens
+  question="What happens if every team builds its own prompts, rules and context from scratch?"
+  answer="Effort is duplicated, quality varies wildly, and lessons don't spread. A shared, versioned kit (templates, project rules, context generation, approved tools) plus champions in each team makes adoption consistent and improvable."
+/>
+
+<Quiz
+  question="Which metric best shows whether an AI-native SDLC rollout is working?"
+  options={["Percentage of code written by AI", "Number of AI tool licences in use", "Lead time from story to production, reported alongside change failure rate", "Average prompt length"]}
+  answer={2}
+  explanation="Lead time captures the whole flow, not one stage, and pairing it with change failure rate shows whether speed came at the cost of quality."
+/>
+
+<Quiz
+  question="Why does an AI-native SDLC depend on artifacts like specs, plans and test reports?"
+  options={["Auditors require markdown", "They're the context each next stage (person or agent) works from, and the points where humans review", "Models can't read code", "They replace the need for tests"]}
+  answer={1}
+  explanation="Artifacts carry intent and decisions between stages. Without them, each agent works from guesses and nobody has a clear thing to approve."
+/>
+
+<SeniorLens>
+This is the conversation leaders and AI architects have. Strong candidates talk about the **value stream**, not the tool: where the queue is, which artifacts connect stages, where human gates sit, how autonomy grows with evidence, and which metrics prove benefit without hiding quality loss. Being able to describe a phased rollout, starting from a baseline and a pilot and ending with a shared kit, is exactly what an organisation expects from someone leading its AI SDLC.
+</SeniorLens>
+
+<KeyTakeaways>
+- Speeding up one stage moves the bottleneck; redesign the whole flow
+- Every stage produces a reviewed artifact that becomes the next stage's context
+- People direct and review; gates keep accountability; autonomy grows with evidence
+- Baseline first, then pilot, package a shared kit, and raise autonomy gradually
+- Measure lead time and quality together, never AI activity alone
+</KeyTakeaways>
+
+<GoDeeper>
+- **[DORA metrics guide](https://dora.dev/guides/dora-metrics/)**: the standard way to measure software delivery performance.
+- **[DORA research on AI-assisted software development](https://dora.dev/research/)**: what large surveys found about AI's effect on throughput and stability.
+- **[GitHub Spec Kit](https://github.com/github/spec-kit)** and **[OpenSpec](https://github.com/Fission-AI/OpenSpec)**: artifact-driven workflows for coding agents.
+</GoDeeper>

@@ -1,0 +1,149 @@
+---
+section: Coding agents and the AI SDLC
+title: Spec-Driven Development
+description: Specs as the contract between people and coding agents; the Spec Kit and OpenSpec workflows; greenfield vs brownfield; and keeping specs honest.
+minutes: 14
+level: mid
+---
+
+<ConceptFirst>
+When an AI agent writes most of the code, the most valuable thing a person produces is no longer the code: it's **a clear statement of what to build and why**. Spec-driven development makes that statement a file. You write (with AI help) a spec of the behavior, a plan for how to build it, and a task list; the agent implements against them; reviewers check the code against the spec. The spec is the shared context for every person and agent on the change, and it's versioned with the code.
+</ConceptFirst>
+
+<Diagram
+  caption="The core loop. Each arrow is a file someone can read and review."
+  code={`flowchart LR
+    S[Story or idea] --> SP[Spec: what and why]
+    SP --> PL[Plan: how, constraints, design]
+    PL --> T[Tasks: small ordered steps]
+    T --> I[Agent implements task by task]
+    I --> V{Verify against spec and tests}
+    V -->|Gaps| T
+    V -->|Done| ARC[Merge; the spec stays as living documentation]`}
+/>
+
+<Problem>
+A developer asks a coding agent: "Add bulk export to the reports page." Twenty minutes later there's a working feature that exports CSV, ignores user permissions, loads everything into memory and has no tests. Every one of those was a decision the agent made silently because nobody said otherwise. Vague prompts don't produce wrong code because the model is weak; they produce it because the decisions were never written down.
+</Problem>
+
+## What goes in each artifact
+
+| Artifact | Answers | Written by | Example contents |
+|---|---|---|---|
+| **Principles** (a "constitution" or project rules) | How do we always build here? | Tech lead, once per project | Stack, testing rules, security rules, coding conventions |
+| **Spec** | What should it do, for whom, and why? | Product/BA + dev, with AI drafting | User stories, acceptance criteria as scenarios, edge cases, non-goals |
+| **Plan / design** | How will we build it? | Developer or tech lead, with AI | Components touched, data model changes, APIs, risks, alternatives rejected |
+| **Tasks** | In what small steps? | AI from the plan, reviewed by a dev | Ordered, testable tasks, marked when they can run in parallel |
+
+Acceptance criteria written as **scenarios** are what make a spec testable:
+
+```markdown
+### Requirement: Bulk export respects permissions
+#### Scenario: User exports reports they can see
+- WHEN a user with access to 40 of 100 reports selects "Export all"
+- THEN the file contains exactly those 40 reports
+- AND the export runs as a background job if it has more than 10,000 rows
+```
+
+## Two tools, two starting points
+
+**Greenfield (new code): GitHub Spec Kit.** A CLI (`specify init`) sets up a project for your coding agent and adds commands that walk through the workflow in order: establish the project's principles, specify the feature, plan it, break it into tasks, then implement. Recent versions add a step that checks the implementation has converged on the spec. It suits new services and features where you design from scratch.
+
+**Brownfield (existing code): OpenSpec.** Instead of a full spec of the system up front, each change gets a **change folder** holding a proposal, a design, a task list and **spec deltas**: only the requirements this change adds, modifies or removes. Its commands let you explore the existing code first, propose a change, apply it, and archive it, which merges the deltas into the project's living specs. The specs grow change by change, which is realistic for a 10-year-old codebase nobody fully documented.
+
+Command names and steps change between versions of both tools; check each project's README for the current workflow.
+
+<StepThrough
+  caption="A brownfield change with spec deltas."
+  code={`flowchart LR
+    E[Explore the existing code paths] --> P[Proposal: why and what changes]
+    P --> D[Spec delta: ADDED / MODIFIED / REMOVED requirements]
+    D --> TK[Design and tasks]
+    TK --> AP[Apply: agent implements tasks]
+    AP --> AR[Archive: deltas merge into living specs]`}
+  steps={[
+    { title: "Explore first", body: "Before writing anything, the agent traces the code paths the change touches. It writes down assumptions to verify and what it did not check.", highlight: ["E"] },
+    { title: "Propose", body: "A short proposal: the problem, the change, what's out of scope. Reviewed by a human before any code.", highlight: ["P"] },
+    { title: "Write only the delta", body: "Requirements this change adds or alters, as scenarios. You don't need to document the whole system to change one part of it.", highlight: ["D"] },
+    { title: "Plan and implement", body: "Design notes and a task list; the agent works through tasks with tests.", highlight: ["TK", "AP"] },
+    { title: "Archive", body: "When merged, the deltas fold into the project's specs, so documentation grows with every change instead of rotting.", highlight: ["AR"] },
+  ]}
+/>
+
+## Where people stay in the loop
+
+- **Review the spec before the code.** A wrong requirement caught in a spec review costs minutes; caught in production it costs weeks.
+- **Review the plan** for architecture, data and security decisions.
+- **Review the code against the spec**, not just for style. Look especially for code that technically passes by weakening a requirement.
+- **Keep specs owned.** Product owns the "what"; tech leads own the principles and plans.
+
+## Costs and failure modes
+
+- **Overhead**: a one-line bug fix doesn't need four documents. Scale the ceremony to the change.
+- **Slow verification**: workflows that run the full test suite after every task can make a Java service crawl. Run affected tests per task, module tests per slice, and the full suite once per story.
+- **Token cost**: long specs, plans and task lists are loaded into context repeatedly. Keep them concise.
+- **Spec drift**: if code changes without the spec, the spec becomes fiction. Make updating it part of the definition of done.
+
+<MentalModel>
+Spec-driven development is **architecture drawings for a building site where the builders are robots**. The robots are fast and tireless, but they build exactly what's drawn and guess at everything that isn't. Time spent on clear drawings (spec), a construction plan (plan) and a sequenced work order (tasks) is paid back many times, and the drawings stay on file for the next renovation.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="The agent's code passes review but breaks a requirement"
+  symptom="A feature ships, then fails an acceptance scenario nobody re-checked."
+  cause="Review focused on code quality; nobody traced each scenario to code or tests."
+  fix="Require a test per acceptance scenario and check the mapping in review."
+  prevent="Add a verification step (human or agent) that walks every scenario against the implementation."
+/>
+
+<ErrorCase
+  error="Spec workflow makes delivery slower"
+  symptom="Developers bypass the workflow for 'small' changes, then for everything."
+  cause="Every change gets full ceremony; tests run in full after each task."
+  fix="Define change sizes with matching ceremony; run tests at the narrowest useful scope per step."
+  prevent="Measure cycle time before and after adoption, per change size."
+/>
+
+<WhatHappens
+  question="What happens if the spec says 'export should be fast' instead of a number?"
+  answer="The agent picks its own meaning of fast, and reviewers can't test it. Write measurable criteria: 'exports up to 10,000 rows in under 5 seconds; larger exports run as a background job and notify the user'."
+/>
+
+<WhatHappens
+  question="What happens if you skip the explore step on a brownfield change?"
+  answer="The agent writes a plan from assumptions about how the code works, and gets some wrong: it misses an existing helper, a second caller, or a constraint in another service. Exploring first, and listing assumptions to verify, catches these before code is written."
+/>
+
+<Quiz
+  question="Why do spec deltas suit brownfield systems better than writing a full spec first?"
+  options={["Deltas are shorter so they use fewer tokens, and that's the only reason", "You can't realistically document a large legacy system up front; deltas capture only what each change touches, and the specs grow over time", "Full specs are not allowed for old code", "Deltas don't need review"]}
+  answer={1}
+  explanation="A full spec of a legacy system is a project in itself. Deltas let you start today and accumulate accurate documentation change by change."
+/>
+
+<Quiz
+  question="What makes acceptance criteria useful to both a coding agent and a reviewer?"
+  options={["Writing them in capital letters", "Concrete, testable scenarios (when / then) including edge cases and non-goals", "Keeping them vague so the agent has freedom", "Putting them only in the commit message"]}
+  answer={1}
+  explanation="Testable scenarios tell the agent exactly what to build and give reviewers and tests something objective to check."
+/>
+
+<SeniorLens>
+Seniors see specs as **the context layer for AI-assisted delivery**: principles for the project, specs for behavior, plans for design, tasks for execution. In an interview, contrast greenfield and brownfield workflows, explain where humans review, and be honest about costs (ceremony, slow test loops, tokens, drift) and how you'd scale the process to the size of the change. Leading an adoption means measuring cycle time and defect rates before and after, not just counting agent-written lines.
+</SeniorLens>
+
+<KeyTakeaways>
+- With agents writing code, the clear statement of what to build becomes the key artifact
+- Principles, spec, plan and tasks: each a reviewable file versioned with the code
+- Greenfield: specify, plan, task, implement. Brownfield: explore, propose a delta, apply, archive
+- Review specs before code, and check code against every acceptance scenario
+- Scale the ceremony to the change, and keep specs updated or they turn into fiction
+</KeyTakeaways>
+
+<GoDeeper>
+- **[GitHub Spec Kit](https://github.com/github/spec-kit)**: the spec-driven workflow and CLI, with the current command list.
+- **[OpenSpec](https://github.com/Fission-AI/OpenSpec)**: change folders and spec deltas for existing codebases.
+- **[GitHub blog: spec-driven development with AI](https://github.blog/ai-and-ml/generative-ai/spec-driven-development-with-ai-get-started-with-a-new-open-source-toolkit/)**: the reasoning behind Spec Kit.
+</GoDeeper>
