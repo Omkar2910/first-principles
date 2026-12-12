@@ -1,4 +1,5 @@
 ---
+section: Models and the API
 title: How LLMs Work (for Engineers)
 description: Tokens, next-token prediction, context windows, sampling and why models hallucinate. The intuition you need to build with them.
 minutes: 12
@@ -56,7 +57,7 @@ The model generates plausible continuations; it doesn't look things up unless yo
 - The prompt pressures it to answer anyway.
 - Details are niche, numeric or recent.
 
-Mitigations: **ground the model** by putting the facts in context (RAG, lesson 4), give it **tools** to look things up, ask it to cite sources from the provided context, allow "I don't know", and **evaluate** systematically (lesson 7).
+Mitigations: **ground the model** by putting the facts in context ([RAG](/tracks/ai-native/rag)), give it **tools** to look things up, ask it to cite sources from the provided context, allow "I don't know", and **evaluate** systematically ([Evals](/tracks/ai-native/evals)).
 
 ## What LLMs are good and bad at (engineering view)
 

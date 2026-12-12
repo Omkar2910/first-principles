@@ -1,4 +1,5 @@
 ---
+section: Agents
 title: Model Context Protocol (MCP)
 description: A standard way to connect AI applications to tools and data. Architecture, primitives, and building a server.
 minutes: 10
@@ -63,7 +64,7 @@ Then register the server in your AI application's config, and the model can disc
 
 MCP makes connecting easy, which makes **security discipline** essential:
 - **Authenticate and authorize** remote servers (OAuth); tools act with the **end user's** permissions, scoped to least privilege.
-- **Treat tool results as untrusted input**: content fetched by a tool (an issue comment, a web page, an email) can contain **prompt injection** attempting to hijack the agent (lesson 9).
+- **Treat tool results as untrusted input**: content fetched by a tool (an issue comment, a web page, an email) can contain **prompt injection** attempting to hijack the agent (see [LLM security](/tracks/ai-native/llm-security)).
 - **Only install trusted servers**: a malicious or compromised MCP server can expose data or misdescribe tools. Review what you connect; pin versions.
 - **Human confirmation**: the spec requires hosts to get the user's consent before invoking tools, and to treat tool descriptions and annotations from untrusted servers as untrusted themselves.
 - Prefer **read-only** servers where possible (e.g. read-only DB roles).

@@ -1,4 +1,5 @@
 ---
+section: Context engineering
 title: Prompt Engineering for Engineers
 description: Writing prompts like specifications. Structure, examples, structured outputs, and treating prompts as code.
 minutes: 11
@@ -70,7 +71,7 @@ validator.validate(t);                              // business validation still
 ## Prompts are code
 
 - Keep prompts in **version control**, as templates with variables, not scattered string literals.
-- **Test them**: every prompt change runs against an **eval set** (lesson 7) before shipping. "It looked better on three examples" isn't evidence.
+- **Test them**: every prompt change runs against an **eval set** ([Evals](/tracks/ai-native/evals)) before shipping. "It looked better on three examples" isn't evidence.
 - **Log** inputs, outputs, model version and prompt version for debugging (mind PII).
 - **Pin model versions** and re-run evals when upgrading.
 
@@ -80,7 +81,7 @@ validator.validate(t);                              // business validation still
 - Contradictory instructions accumulated over time.
 - Relying on ALL-CAPS threats ("NEVER EVER…") instead of clear reasoning.
 - No examples for format-sensitive tasks.
-- Letting user input flow unseparated into instructions (prompt injection, lesson 9).
+- Letting user input flow unseparated into instructions (prompt injection, see [LLM security](/tracks/ai-native/llm-security)).
 
 <Quiz
   question="Your extraction prompt returns valid JSON 97% of the time; the other 3% break the parser. What's the most robust fix?"

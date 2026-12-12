@@ -1,0 +1,148 @@
+---
+section: Models and the API
+title: Cost and Latency Engineering
+description: Where tokens and seconds go, prompt caching, batch processing, token budgets, streaming and the cost math interviewers expect you to do.
+minutes: 12
+level: mid
+---
+
+<ConceptFirst>
+You pay for every token you send and every token you get back, and you wait for every token generated. So cost and speed come down to three moves: send fewer tokens, reuse the ones you send repeatedly (caching), and don't make users wait for work that can happen later (batching and async). Measure first; guesses about where tokens go are usually wrong.
+</ConceptFirst>
+
+<Diagram
+  kind="flowchart"
+  caption="Prompt caching: the stable prefix is processed once and reused; only the new part costs full price."
+  code={`flowchart LR
+    subgraph P[Request]
+      T[Tools] --> SY[System prompt] --> D[Documents] --> H[History] --> Q[New question]
+    end
+    T -.cached prefix.-> C[(Cache)]
+    SY -.-> C
+    D -.-> C
+    Q -->|full price| M[Model]
+    C -->|about 10 percent of input price| M`}
+/>
+
+<Problem>
+A document Q&A feature sends a 40-page manual with every question. It works, but each call carries tens of thousands of input tokens, so cost per question is high and the first token takes seconds. A nightly job classifies a million records through the live API at full price and trips rate limits for the daytime product. Neither problem needs a better model; both need engineering.
+</Problem>
+
+## Where the money goes
+
+```text
+cost per request = input_tokens × input_price + output_tokens × output_price
+monthly cost     = cost per request × requests per day × 30
+```
+
+Worked example (illustrative prices): 20,000 input tokens at $3 per million and 500 output tokens at $15 per million costs $0.06 + $0.0075 ≈ **$0.068 per request**. At 50,000 requests a day that's about **$3,400 a day**. The input side dominates, so shrinking or caching the input is the first lever. Run your own numbers with the calculator below.
+
+<LlmCostCalculator />
+
+## Prompt caching
+
+Requests often start with the same long prefix: tools, system prompt, a document. With prompt caching, the provider stores the processed prefix and reuses it on later calls that begin with exactly the same content.
+
+On Anthropic's API, as currently documented:
+- The cache covers the prefix in order **tools → system → messages**, up to a marked breakpoint (or automatically, with automatic caching).
+- A cache **write** costs more than normal input (1.25× for the default 5-minute lifetime, 2× for the 1-hour option); a cache **read** costs 0.1× normal input.
+- Any change before the breakpoint (a timestamp in the system prompt, reordered tools) breaks the match and you pay for a fresh write.
+
+**Design rule:** put stable content first and volatile content last. Never put the current time, a request ID or the user's name at the top of the system prompt.
+
+## Batch processing
+
+For work nobody is waiting on (classification, evals, enrichment, summarising last night's tickets), batch APIs take many requests at once and return results later. Anthropic's Message Batches API charges 50% of standard prices and returns results within 24 hours (most batches finish much sooner). It also keeps that load off your real-time rate limits.
+
+## Latency
+
+| Lever | Effect |
+|---|---|
+| **Stream** | Users see text after time-to-first-token instead of waiting for the whole answer |
+| **Shorter outputs** | Generation time grows with output length; ask for concise answers and set `max_tokens` |
+| **Smaller model for simple steps** | Faster per token |
+| **Caching** | Reused prefixes speed up time to first token |
+| **Parallelise** | Independent calls (classify + retrieve + fetch profile) run at the same time |
+| **Skip the model** | Deterministic code for things that don't need language understanding |
+
+<MentalModel>
+Tokens are **taxi meters**. Input is the distance to pick you up, output is the ride. Caching is a season pass for the route you take every day. Batching is the shared overnight shuttle: slower, half the price, perfect if you don't need to be there now.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="Cache hit rate near zero"
+  symptom="You enabled prompt caching but usage shows almost no cached input tokens and costs didn't drop."
+  cause={["Something volatile sits early in the prompt: a timestamp, request ID or user name in the system prompt.", "Tool definitions are serialised in a different order each time.", "Requests are too far apart for the cache lifetime, or the prefix is below the minimum cacheable length."]}
+  fix="Move volatile content after the cached prefix, serialise tools deterministically, and check the cached-token counts in `usage`."
+  prevent="Track cache read ratio as a metric per feature and alert when it drops."
+/>
+
+<ErrorCase
+  error="Runaway agent bill"
+  symptom="One day's spend is many times normal; traces show a few sessions with hundreds of steps."
+  cause="An agent loop with no step or token limit kept calling tools and resending a growing history."
+  fix="Kill the sessions, then add hard limits: maximum steps, maximum tokens per task, and a spend cap per tenant."
+  prevent="Budget per task, alerts on per-session cost, and compaction of long histories."
+/>
+
+<WhatHappens
+  question="You add the current timestamp to the first line of a cached system prompt so the model knows the date. What happens to cost?"
+  answer="Every request now has a unique prefix, so nothing matches the cache. You pay the cache-write premium on every call and never get the cheap reads. Put the date at the end of the prompt, after the cached part."
+/>
+
+<WhatHappens
+  question="A nightly job sends 500,000 classification calls through the real-time API at 2am. What can go wrong?"
+  answer="You pay full price, and if the job runs long or overlaps with business hours it competes with the live product for the same rate limits. A batch API halves the cost and keeps the load separate."
+/>
+
+<Quiz
+  question="Which change usually cuts cost most for a RAG chatbot that resends a long, fixed system prompt and tool list on every call?"
+  options={[
+    "Raising temperature",
+    "Putting the fixed system prompt and tools first and caching that prefix",
+    "Switching to a larger model",
+    "Turning off streaming",
+  ]}
+  answer={1}
+  explanation="Cached input is billed at a fraction of normal input. A long stable prefix sent on every call is the ideal case for prompt caching."
+/>
+
+<Tradeoffs
+  good={[
+    "Large savings from caching and batching with no quality change",
+    "Streaming and parallelism make features feel fast",
+    "Budgets and limits make spend predictable",
+  ]}
+  bad={[
+    "Caching requires disciplined prompt ordering",
+    "Batch results arrive later; not for interactive use",
+    "More metrics to watch per feature",
+  ]}
+/>
+
+<LevelTags
+  junior="Reads usage from responses and streams answers to the UI."
+  mid="Orders prompts for caching, uses batch APIs for offline work, estimates cost per request."
+  senior="Sets token budgets and limits, models monthly cost, designs for latency targets."
+  lead="Owns AI spend: attribution per team or tenant, budgets, cost reviews."
+/>
+
+<SeniorLens>
+Interviewers love "estimate the monthly cost of this feature." Do it out loud: tokens in, tokens out, price per million, requests per day. Then name the levers in order of impact: shrink input (retrieval instead of whole documents), cache stable prefixes, batch offline work, route easy steps to smaller models. Numbers plus levers is a senior answer.
+</SeniorLens>
+
+<KeyTakeaways>
+- Cost = input tokens × price + output tokens × price; input usually dominates.
+- Cache stable prefixes: stable content first, volatile content last.
+- Batch offline work: half price on Anthropic's API, results within 24 hours.
+- Stream, shorten outputs and parallelise for latency.
+- Put hard limits on agent steps and spend.
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)**: prefix order, TTLs, pricing multipliers and what breaks a cache hit.
+- **[Batch processing](https://platform.claude.com/docs/en/build-with-claude/batch-processing)**: limits, timing and pricing.
+- **[Anthropic pricing](https://claude.com/pricing#api)**: current per-model prices.
+</GoDeeper>

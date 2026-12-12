@@ -1,0 +1,189 @@
+---
+section: Models and the API
+title: The LLM API, End to End
+description: Messages and roles, system prompts, streaming, stop reasons, structured outputs, token counting, and the errors you must handle.
+minutes: 13
+level: junior
+---
+
+<ConceptFirst>
+Every LLM feature, however clever, is an HTTP call: you send a list of messages, the model sends back the next message. The model remembers nothing between calls, so **you** resend the conversation each time. Everything else (streaming, tools, structured output) is a variation on that one request and response.
+</ConceptFirst>
+
+<Diagram
+  kind="sequence"
+  caption="One turn of a chat feature. The app owns the history; the model is stateless."
+  code={`sequenceDiagram
+    participant U as User
+    participant A as Your app
+    participant M as Model API
+    U->>A: "Summarise ticket 812"
+    A->>A: Load history and ticket text
+    A->>M: POST /messages (system, messages, max_tokens)
+    M-->>A: stream of text deltas
+    A-->>U: render tokens as they arrive
+    M-->>A: message_stop (stop_reason, usage)
+    A->>A: Save reply and token usage`}
+/>
+
+<Problem>
+A demo calls the model once and prints the answer. A product has to keep conversation history within limits, show text while it is still being generated, get JSON it can parse, survive rate limits and overloads, and know what each call cost. All of that lives in how you use the API, not in the prompt.
+</Problem>
+
+## The request
+
+Most chat-style APIs, including Anthropic's Messages API, take the same shape:
+
+```json
+{
+  "model": "a-model-id",
+  "max_tokens": 1024,
+  "system": "You are a support assistant for Acme. Answer only from the ticket provided.",
+  "messages": [
+    { "role": "user", "content": "Summarise ticket 812: <ticket text>" },
+    { "role": "assistant", "content": "The customer reports…" },
+    { "role": "user", "content": "What should we reply?" }
+  ]
+}
+```
+
+- **System prompt**: standing instructions, role and rules. Set by you, not the user.
+- **Messages**: alternating `user` and `assistant` turns. To continue a conversation you send the **whole** history again. That's why long chats get slower and more expensive.
+- **`max_tokens`**: the ceiling on the reply length. It's a limit, not a target. Too low and replies get cut off.
+- Sampling settings such as temperature exist, but for most product work the prompt and the context matter far more.
+
+## The response
+
+The reply is a message made of **content blocks** (text, tool calls, sometimes reasoning blocks) plus metadata you should always read:
+
+| Field | Why it matters |
+|---|---|
+| `stop_reason` | `end_turn` means the model finished. `max_tokens` means the answer was **cut off**. `tool_use` means it wants you to run a tool. `stop_sequence` means it hit one of your stop strings. |
+| `usage` | Input and output tokens (and cached tokens). This is your bill and your latency. Log it per request. |
+
+<StepThrough
+  caption="Streaming: the same call, delivered as events."
+  code={`flowchart LR
+    S[message_start] --> B[content_block_start]
+    B --> D[content_block_delta x N]
+    D --> E[content_block_stop]
+    E --> MD[message_delta: stop_reason, usage]
+    MD --> X[message_stop]`}
+  steps={[
+    { title: "The message opens", body: "With streaming on, the server sends Server-Sent Events. The first event announces the message and the model.", highlight: ["S"] },
+    { title: "A content block starts", body: "Each block (text or a tool call) gets its own start event, so a reply can contain several blocks.", highlight: ["B"] },
+    { title: "Deltas arrive", body: "Text arrives in small pieces. Append each delta to the screen; this is what makes the UI feel instant even when the full answer takes seconds.", highlight: ["D"] },
+    { title: "The block closes", body: "For tool calls, the JSON arguments are only complete at this point. Parse them here, not from partial deltas.", highlight: ["E"] },
+    { title: "Final metadata", body: "The `stop_reason` and final `usage` come near the end. Check them before you treat the answer as complete.", highlight: ["MD", "X"] },
+  ]}
+/>
+
+## Getting structured output
+
+When code consumes the reply, ask for structure and **verify** it:
+
+1. **Native structured outputs** where the API offers them: you pass a JSON schema and the reply is constrained to it.
+2. **Tool use as a schema**: define a "tool" whose input schema is the shape you want and read the arguments.
+3. **Prompted JSON** with examples, plus a parser and a retry when parsing fails.
+
+Even with constraints, validate against your own types (for example, deserialize into a Java record and run bean validation). A schema guarantees shape, not truth.
+
+## Tokens, limits and cost
+
+- A **token** is a piece of text, roughly three quarters of an English word on average; code and other languages differ. Use the provider's token-counting endpoint or SDK rather than guessing.
+- The **context window** caps input plus output for one call. Long histories must be trimmed or summarised.
+- Price is per million input tokens and per million output tokens; output is usually several times dearer. Long prompts repeated on every call are where prompt caching pays off (see [Cost and latency engineering](/tracks/ai-native/cost-and-latency-engineering)).
+
+<MentalModel>
+The API is a **brilliant consultant with no memory**. Every meeting, you hand over the full file (system prompt, history, documents) and ask one question. They answer and forget. A long-running engagement means a thicker file every time, so you learn to hand over a summary instead of every page.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="HTTP 429 Too Many Requests / 529 Overloaded"
+  symptom="Bursts of failed calls at peak times; users see errors or very slow answers."
+  cause={["429: you exceeded your rate limit (requests or tokens per minute).", "529 or 503-style errors: the provider is temporarily overloaded."]}
+  fix="Retry with exponential backoff and jitter, honour any `retry-after` header, and cap total retries. Queue non-urgent work."
+  prevent="Track tokens per minute against your limits, spread batch jobs out (or use a batch API), and have a fallback model or a graceful message."
+/>
+
+<ErrorCase
+  error="Truncated JSON / half an answer"
+  symptom="Parsing fails intermittently; long answers stop mid-sentence."
+  cause="`stop_reason` was `max_tokens`: the reply hit your `max_tokens` ceiling. The code treated it as complete."
+  fix="Check `stop_reason` on every response. Raise `max_tokens`, ask for shorter output, or continue the generation."
+  prevent="Alert on the rate of `max_tokens` stops, and use structured outputs with a parser that fails loudly."
+/>
+
+<WhatHappens
+  question="You don't send the earlier messages in the second request. What does the model know about the first turn?"
+  answer="Nothing. The API is stateless: the model only sees what is in this request. Conversation memory is your application's job."
+/>
+
+<WhatHappens
+  question="A user pastes a 300-page document into chat and asks a question. What breaks first?"
+  answer="Either the request exceeds the context window and is rejected, or it fits but is slow and expensive on every follow-up, because the whole document is resent each turn. Use retrieval, summarisation or prompt caching instead of resending it raw."
+/>
+
+<Quiz
+  question="Your service parses the model's JSON reply. Occasionally parsing fails on long inputs. What should you check first?"
+  options={[
+    "The temperature setting",
+    "The stop_reason: if it is max_tokens, the reply was cut off before the JSON closed",
+    "Whether the model is down",
+    "The system prompt's wording",
+  ]}
+  answer={1}
+  explanation="A reply that hits max_tokens is cut off mid-output. Always check stop_reason before trusting a reply, and size max_tokens for the longest valid answer."
+/>
+
+<Quiz
+  question="Why does a long chat get slower and more expensive with every turn?"
+  options={[
+    "The model gets tired",
+    "Each request resends the entire history, so input tokens grow every turn",
+    "Providers charge more per token later in a session",
+    "Streaming adds overhead",
+  ]}
+  answer={1}
+  explanation="The model is stateless, so the full conversation is resent each time. Trim, summarise or cache long histories."
+/>
+
+<Tradeoffs
+  good={[
+    "One simple request/response shape covers chat, tools and structured output",
+    "Streaming gives instant-feeling UX",
+    "Usage metadata makes cost measurable per request",
+  ]}
+  bad={[
+    "You own conversation state, limits and trimming",
+    "Rate limits and overloads need real retry logic",
+    "Structured output still needs validation in your code",
+  ]}
+/>
+
+<LevelTags
+  junior="Calls the API with a system prompt and history, streams the reply and reads stop_reason."
+  mid="Gets reliable structured output, handles 429/overload with backoff, logs tokens and cost per request."
+  senior="Designs conversation-state management, token budgets, fallbacks and per-feature cost tracking."
+  lead="Sets API usage standards across teams: gateways, keys, limits, cost attribution."
+/>
+
+<SeniorLens>
+In interviews, "how do you call an LLM?" is really "do you understand it's a stateless, rate-limited, metered network dependency?" Talk about history management, `stop_reason`, structured output with validation, retries with backoff, timeouts and logging usage. That answer sounds like someone who has shipped it.
+</SeniorLens>
+
+<KeyTakeaways>
+- The API is stateless: you resend system prompt and history on every call.
+- Always read stop_reason (max_tokens means truncated) and usage (your cost).
+- Stream for UX; parse tool arguments only when their block completes.
+- Get structured output via native schemas or tools, then validate in code.
+- Handle 429 and overload errors with backoff, jitter and limits.
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic Messages API reference](https://platform.claude.com/docs/en/api/messages)** and **[streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)**: the event types above, exactly.
+- **[Structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)** and **[token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting)**.
+- **[Errors](https://platform.claude.com/docs/en/api/errors)** and **[rate limits](https://platform.claude.com/docs/en/api/rate-limits)**: what each status code means and how limits are measured.
+</GoDeeper>

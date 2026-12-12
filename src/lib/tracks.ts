@@ -108,12 +108,12 @@ export const tracks: Track[] = [
   {
     slug: "ai-native",
     number: 10,
-    title: "AI-Native Engineering",
-    tagline: "Building with and alongside AI",
+    title: "AI Engineering & Architecture",
+    tagline: "Build, run and design LLM systems",
     description:
-      "How LLMs work, embeddings and vector DBs, RAG, agents and tool use, evals, AI system design and working with coding agents.",
+      "From how LLMs work to architecting AI platforms: the API, context engineering, advanced RAG, agents and MCP, coding agents and the AI SDLC, evals, security, Java with Spring AI, and reference architectures.",
     stage: "beyond",
-    topics: ["LLM intuition", "Embeddings", "RAG", "Agents & MCP", "Evals", "AI system design"],
+    topics: ["The LLM API", "Context engineering", "RAG", "Agents & MCP", "AI SDLC", "Evals & security", "AI architecture"],
   },
   {
     slug: "career-ladder",

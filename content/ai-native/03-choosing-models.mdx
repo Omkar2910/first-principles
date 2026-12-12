@@ -1,0 +1,131 @@
+---
+section: Models and the API
+title: Choosing and Routing Models
+description: Capability vs cost vs latency, model tiers, reasoning modes, routing and fallbacks, and how to pick with evidence instead of vibes.
+minutes: 11
+level: mid
+---
+
+<ConceptFirst>
+There is no single "best model", only the cheapest model that passes your quality bar for a given task at a speed users accept. Big models think better and cost more; small models are fast and cheap. Good systems measure each task, give the easy work to small models and save the big ones for the hard parts.
+</ConceptFirst>
+
+<Diagram
+  kind="flowchart"
+  caption="A simple router: classify first, then send each request to the cheapest model that can handle it."
+  code={`flowchart LR
+    R([Request]) --> C{Classify}
+    C -->|simple: extract, tag, route| S[Small fast model]
+    C -->|typical: answer, draft| M[Mid-tier model]
+    C -->|hard: multi-step reasoning, code| L[Largest model]
+    S --> V{Passes checks?}
+    V -->|no| M
+    V -->|yes| O([Response])
+    M --> O
+    L --> O`}
+/>
+
+<Problem>
+Your team ships a feature on the biggest model because it demoed well. Traffic grows; the bill grows faster, and the p95 latency is several seconds for questions a small model answers just as well. Or the opposite: someone picks the cheapest model and quietly loses accuracy on the cases that matter. Model choice is an engineering decision with numbers behind it.
+</Problem>
+
+## The three dials
+
+| Dial | What drives it | How to measure |
+|---|---|---|
+| **Quality** | Model size and training, plus your prompt and context | Your eval set: pass rate on real tasks |
+| **Cost** | Price per input and output token × tokens per request × requests | `usage` logs × price sheet |
+| **Latency** | Time to first token, output length, model speed, reasoning time | p50/p95 from your traces |
+
+Providers sell families in **tiers** (a large, a mid-size and a small model) with roughly an order of magnitude between cheapest and dearest. Exact prices and names change often; check the current models page rather than memorising them.
+
+## Reasoning ("thinking") modes
+
+Many current models can spend extra tokens reasoning before they answer. It helps on multi-step problems (maths, planning, tricky code) and wastes money on simple lookups. Treat the reasoning budget as another dial: test with it off, then on, and keep it only where your evals show a gain worth the latency and cost.
+
+## How to choose, step by step
+
+1. **Build an eval set first**: 50–200 real examples with a way to grade them (see [Evals](/tracks/ai-native/evals)).
+2. **Run the same prompt across two or three tiers.** Record pass rate, cost per request and p95 latency.
+3. **Pick the cheapest model that clears the bar**, per task, not per product. Extraction may live on the small model while planning needs the large one.
+4. **Re-run when anything changes**: a new model release, a prompt change, a new kind of user input.
+
+## Routing and fallbacks
+
+- **Static routing**: each feature or step uses a fixed model. Simple and predictable; start here.
+- **Classifier routing**: a cheap model or rules decide difficulty and route accordingly.
+- **Cascades**: try small first, verify (schema check, confidence, a quick grader), escalate on failure.
+- **Fallbacks for availability**: if the primary model is overloaded or erroring, fall back to another model or provider, behind the same interface. Test the fallback path; an untested fallback is a second outage.
+
+<MentalModel>
+Choosing a model is **staffing a team**. You don't send the principal engineer to rename a variable, and you don't give the intern the production outage. Route work by difficulty, check the juniors' work cheaply, and escalate when needed.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="Quality drops after a 'safe' model upgrade"
+  symptom="After switching to a newer model, a few user flows start failing: different formatting, refusals or missed fields."
+  cause="Prompts are tuned to one model's habits. A new model follows instructions differently, even when it is better overall."
+  fix="Roll back or pin the old model version, then fix prompts against the new model using the eval set."
+  prevent="Pin model versions explicitly, run the full eval suite before switching, and canary new models on a slice of traffic."
+/>
+
+<WhatHappens
+  question="You route every request through a large reasoning model 'to be safe'. What happens at 10x traffic?"
+  answer="Cost scales roughly linearly with traffic and per-request tokens, so the bill grows 10x on the dearest tier, and you may hit rate limits sooner. p95 latency stays high for simple requests too. Measuring per task usually shows most traffic can move to a cheaper tier with no quality loss."
+/>
+
+<WhatHappens
+  question="Your fallback model is called only when the primary fails, and nobody has tested it in months. The primary has an outage. What happens?"
+  answer="Often a second failure: the fallback's prompt format, tool schema or output parsing differs, so requests fail anyway. Exercise fallbacks regularly (scheduled tests or a small share of live traffic)."
+/>
+
+<Quiz
+  question="What's the best evidence for choosing a model for a new extraction feature?"
+  options={[
+    "The provider's benchmark leaderboard",
+    "Pass rate, cost per request and p95 latency of each candidate on your own labelled examples",
+    "Which model your team likes using in chat",
+    "The model with the largest context window",
+  ]}
+  answer={1}
+  explanation="Public benchmarks don't measure your task, your inputs or your prompt. Your own eval set does, and it lets you weigh quality against cost and latency."
+/>
+
+<Tradeoffs
+  good={[
+    "Large cost savings by moving easy work to small models",
+    "Lower latency for most requests",
+    "Fallbacks improve availability",
+  ]}
+  bad={[
+    "More moving parts: routers, multiple prompts, multiple evals",
+    "Different models behave differently; prompts must be tested per model",
+    "Misrouting can silently lower quality",
+  ]}
+/>
+
+<LevelTags
+  junior="Knows models come in tiers with different cost and speed."
+  mid="Compares models on an eval set and picks per task; pins versions."
+  senior="Designs routing, cascades and tested fallbacks with cost and latency targets."
+  lead="Owns model strategy: approved models, upgrade process, vendor diversity."
+/>
+
+<SeniorLens>
+When an interviewer asks "which model would you use?", the senior answer is a method, not a name: "I'd build an eval set, try two or three tiers, and pick the cheapest that clears the bar per step, with pinned versions, a tested fallback and cost tracking." Names change every few months; the method doesn't.
+</SeniorLens>
+
+<KeyTakeaways>
+- Choose per task on three dials: quality, cost, latency, measured on your own evals.
+- Use the cheapest model that clears the bar; escalate only when needed.
+- Reasoning modes help hard multi-step tasks and waste money on simple ones.
+- Pin versions, canary upgrades, and test fallback paths regularly.
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)** and the **[models overview](https://platform.claude.com/docs/en/about-claude/models/overview)** for current tiers and prices.
+- **[Extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)**: how reasoning budgets work and when they help.
+- **Anthropic: [Building effective agents](https://www.anthropic.com/research/building-effective-agents)**, the "routing" workflow pattern.
+</GoDeeper>

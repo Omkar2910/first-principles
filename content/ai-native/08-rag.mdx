@@ -1,4 +1,5 @@
 ---
+section: Context engineering
 title: Retrieval-Augmented Generation (RAG)
 description: Grounding LLM answers in your own data. The pipeline, chunking, retrieval quality, citations and failure modes.
 minutes: 13
@@ -66,7 +67,7 @@ Most RAG failures are **retrieval failures**, not generation failures. If the ri
 
 ## Measuring RAG quality
 
-Evaluate the two halves separately (lesson 7):
+Evaluate the two halves separately ([Evals](/tracks/ai-native/evals)):
 - **Retrieval**: for a set of questions with known relevant docs, measure **recall@k** (is the right chunk in the top k?).
 - **Generation**: **faithfulness** (claims supported by retrieved context), **answer relevance/correctness**, citation accuracy. Often scored with a mix of human review and LLM-as-judge.
 
