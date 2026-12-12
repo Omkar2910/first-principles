@@ -18,3 +18,6 @@ export { EmbeddingSim } from "./EmbeddingSim";
 export { LlmCostCalculator } from "./LlmCostCalculator";
 export { SelfAssessment } from "./SelfAssessment";
 export { SessionStateSim } from "./SessionStateSim";
+export { AgentLoopStepper } from "./AgentLoopStepper";
+export { RagPipelineSim } from "./RagPipelineSim";
+export { ContextBudget } from "./ContextBudget";

@@ -7,6 +7,28 @@ level: mid
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+An **eval** is a test suite for an AI feature: a set of realistic inputs, a way to grade each output, and a score you track every time you change the prompt, model, retrieval or tools. Because model output varies and fails quietly, evals are the only reliable way to know whether a change made things better or worse before users find out.
+</ConceptFirst>
+
+<StepThrough
+  caption="The eval loop that runs on every change."
+  code={`flowchart LR
+    DS[Dataset: real inputs, edge cases, past failures] --> RUN[Run the system]
+    RUN --> GR[Grade: code checks, LLM judge, humans]
+    GR --> SC[Score per version]
+    SC --> CMP{Better than current?}
+    CMP -->|yes| SHIP[Ship]
+    CMP -->|no| FIX[Fix and rerun]
+    PROD[Production failures] --> DS`}
+  steps={[
+    { title: "Build the dataset", body: "Real user inputs, hard edge cases, adversarial inputs, and every production failure you find. Start with 20-50 and grow.", highlight: ["DS"] },
+    { title: "Run and grade", body: "Run the candidate version on every case. Grade with code where possible (valid JSON, right tool, required fact present), an LLM judge for meaning, humans to calibrate.", highlight: ["RUN", "GR"] },
+    { title: "Compare versions", body: "Track scores per version so a regression is visible before release.", highlight: ["SC", "CMP"] },
+    { title: "Feed failures back", body: "Every confirmed production failure becomes a permanent case, so it can never silently return.", highlight: ["PROD", "DS"] },
+  ]}
+/>
+
 <Problem>
 You tweak a prompt; three examples look better. You ship. A week later, support reports the bot now refuses legitimate refund questions. Or a model upgrade quietly changes output formats. LLM outputs are non-deterministic and the input space is infinite, so "try a few examples" is not testing. **Evals** are how you know whether a change made your AI feature better or worse, and they're the single biggest difference between AI demos and AI products.
 </Problem>
@@ -66,6 +88,34 @@ void triageMatchesLabel(GoldenTicket t) {
 }
 // Aggregate: report accuracy across the set; fail the build if accuracy drops > 2 points vs baseline.
 ```
+
+## In production
+
+<ErrorCase
+  error="LLM judge disagrees with humans"
+  symptom="Eval scores go up while user satisfaction goes down."
+  cause="An uncalibrated judge prompt rewards length or style rather than correctness."
+  fix="Calibrate the judge against human ratings on a sample; give it a specific rubric and reference answers."
+  prevent="Re-check judge agreement with humans whenever the judge prompt or model changes."
+/>
+
+<ErrorCase
+  error="Evals pass, production fails"
+  symptom="A release with green evals gets complaints within a day."
+  cause="The dataset doesn't reflect real traffic: too easy, too old, or missing whole categories of requests."
+  fix="Sample real (anonymised) production inputs into the dataset; add the failing cases."
+  prevent="Review dataset coverage against production categories each month."
+/>
+
+<WhatHappens
+  question="What happens if you run each eval case only once on a system with temperature above zero?"
+  answer="Scores swing between runs by chance, so you may ship a regression or reject an improvement. Run important cases several times, or use larger datasets, and compare with confidence intervals in mind."
+/>
+
+<WhatHappens
+  question="What happens if the eval dataset never changes?"
+  answer="Teams gradually tune prompts to that exact set, scores look great, and real-world quality drifts. Keep adding fresh production cases and hold some back as a test set that isn't used for tuning."
+/>
 
 <Quiz
   question="You want to check that a RAG assistant doesn't make claims unsupported by the retrieved documents, across 500 test questions. Which grader is most practical?"

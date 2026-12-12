@@ -7,6 +7,12 @@ level: mid
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+On its own, a model can only produce text. **Tool use** lets it ask your application to run a function, such as "look up order 9001", and continue once it sees the result. An **agent** is a model using tools **in a loop**, deciding each next step from what it has seen so far, until the task is done. The model never runs anything itself: your code executes every tool call, so your code decides what is allowed.
+</ConceptFirst>
+
+<AgentLoopStepper />
+
 <Problem>
 An LLM alone can only produce text. A customer asks "where's my order 9001 and can you change the delivery address?" Answering requires **looking up** the order and **taking an action**. **Tool use** (function calling) lets the model request that your code run specific functions, and **agents** let it chain many such steps toward a goal. This is how LLMs go from chat to doing real work, and where most AI engineering complexity now lives.
 </Problem>
@@ -80,6 +86,34 @@ Tools are an interface for a model. Design them like an API for a smart newcomer
 - **Least privilege**: an agent's tools only reach what this task needs.
 - **Observability**: log every step (prompt, tool calls, results) for debugging and audit; trace agent runs like distributed requests.
 - **Sandboxing** for code execution or browsing.
+
+## In production
+
+<ErrorCase
+  error="Agent loops without finishing"
+  symptom="A run makes 50 tool calls, repeats the same search, and costs far more than expected."
+  cause="No step or budget limit; vague goal; tool errors that don't explain how to recover."
+  fix="Cap steps, tokens and time per run; make tool errors actionable; give a clear definition of done."
+  prevent="Track steps per task and alert on runs that hit the cap."
+/>
+
+<ErrorCase
+  error="Agent takes an action the user never intended"
+  symptom="An email is sent or a record changed after the agent misread the request or a document told it to."
+  cause="Write tools available without approval; tool results trusted as instructions."
+  fix="Gate irreversible actions behind approval in code; treat tool output as untrusted data."
+  prevent="Classify every tool by risk before giving it to an agent; see Human in the loop."
+/>
+
+<WhatHappens
+  question="What happens if a tool throws an exception and your loop passes the raw stack trace back to the model?"
+  answer="The model may guess at the cause and retry blindly, or give up. Return a short, actionable error ('order ID must look like ORD-123456'), and keep stack traces in your logs."
+/>
+
+<WhatHappens
+  question="What happens if the model calls two tools in one turn?"
+  answer="Many APIs allow parallel tool calls: your code should run them (in parallel where safe), and return all results together before the model continues. Code that assumes exactly one tool call per turn will drop results."
+/>
 
 <Quiz
   question="A support agent has a 'refund_order' tool. Where should the rule 'refunds over $500 need a human' be enforced?"

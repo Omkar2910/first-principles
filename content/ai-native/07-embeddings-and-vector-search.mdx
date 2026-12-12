@@ -7,6 +7,28 @@ level: mid
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+An **embedding** turns a piece of text into a list of numbers (a vector) so that texts with similar meaning end up close together. "Cancel my subscription" and "how do I stop my plan?" land near each other even though they share no words. **Vector search** finds the stored vectors nearest to a query's vector. It is how AI systems find relevant documents by meaning, and it is the first half of RAG.
+</ConceptFirst>
+
+<StepThrough
+  caption="Indexing once, searching many times."
+  code={`flowchart LR
+    DOC[Documents] --> CH[Chunk]
+    CH --> EM1[Embedding model]
+    EM1 --> VDB[(Vector index: HNSW)]
+    Q[User query] --> EM2[Same embedding model]
+    EM2 --> SEARCH[Nearest-neighbour search]
+    VDB --> SEARCH
+    SEARCH --> TOPK[Top k chunks + scores]`}
+  steps={[
+    { title: "Chunk and embed documents", body: "Documents are split into chunks, and each chunk becomes a vector with an embedding model. This happens at indexing time.", highlight: ["DOC", "CH", "EM1"] },
+    { title: "Store in an index", body: "Vectors go into an approximate nearest-neighbour index (often HNSW) so search stays fast over millions of chunks.", highlight: ["VDB"] },
+    { title: "Embed the query with the same model", body: "Queries must use the same embedding model as the documents, or the distances mean nothing.", highlight: ["Q", "EM2"] },
+    { title: "Find the nearest chunks", body: "The index returns the k most similar chunks with scores. Approximate search trades a little recall for a lot of speed.", highlight: ["SEARCH", "TOPK"] },
+  ]}
+/>
+
 <Problem>
 A user searches your help center for "I want my money back". The relevant article is titled "Refund policy for returned items". There are zero words in common, so keyword search finds nothing. **Embeddings** represent text by **meaning**, so "money back" and "refund" end up close together. They power semantic search, RAG, recommendations, deduplication and clustering.
 </Problem>
@@ -63,6 +85,34 @@ Embeddings are great at meaning but can miss **exact terms**: product codes, err
 - Store metadata (source, section, permissions, timestamps) alongside vectors for filtering and citations.
 - **Filter by permissions** at query time, or you'll leak documents across users/tenants.
 - Cost: embedding is cheap per token, but re-embedding large corpora adds up. Batch it and cache it.
+
+## In production
+
+<ErrorCase
+  error="Retrieval silently breaks after a model change"
+  symptom="Search results become random-looking right after an upgrade."
+  cause="Queries are embedded with a new embedding model while documents were embedded with the old one."
+  fix="Re-embed the entire corpus with the new model, then switch query embedding at the same time."
+  prevent="Store the embedding model and version with each vector; refuse to mix them."
+/>
+
+<ErrorCase
+  error="Filtered searches return too few results"
+  symptom="Searching with a tenant or date filter returns 2 results when many match."
+  cause="The ANN index searched the top candidates first and then filtered most of them out (post-filtering)."
+  fix="Use filtered search supported by the index (pre-filtering or iterative scans), or partition by tenant."
+  prevent="Test recall with realistic filters, not just unfiltered queries."
+/>
+
+<WhatHappens
+  question="What happens if you search for an exact product code like 'SKU-88213' with vector search alone?"
+  answer="It often misses, because identifiers carry little meaning for an embedding model. Combine vector search with keyword search (hybrid) for identifiers and rare terms."
+/>
+
+<WhatHappens
+  question="What happens to memory and cost if you choose 3,072-dimensional embeddings for 50 million chunks?"
+  answer="Each float32 vector is about 12 KB, so the raw vectors alone are around 600 GB before index overhead. Smaller dimensions, quantization or a cheaper model may give nearly the same recall at a fraction of the cost; measure before choosing."
+/>
 
 <Quiz
   question="Users search error codes like 'E-4012' and vector search returns loosely related articles instead of the exact match. What's the standard fix?"

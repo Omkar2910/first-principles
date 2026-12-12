@@ -7,6 +7,29 @@ level: junior
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+A large language model does one thing: given the text so far, it predicts the next small piece of text (a **token**), adds it, and repeats. Everything it seems to "know" comes from patterns learned during training on huge amounts of text, plus whatever you put in its context window right now. It has no memory between calls and no database of facts, which is why it can write fluent, confident sentences that are wrong.
+</ConceptFirst>
+
+<StepThrough
+  caption="Generating a reply, one token at a time."
+  code={`flowchart LR
+    IN[Your prompt as tokens] --> MODEL[Model: attention over all tokens in the window]
+    MODEL --> PROB[Probabilities for the next token]
+    PROB --> PICK[Sample one token]
+    PICK --> APPEND[Append it to the text]
+    APPEND --> MODEL
+    APPEND --> STOP{End token or max_tokens?}
+    STOP -->|yes| OUT[Reply]`}
+  steps={[
+    { title: "Text becomes tokens", body: "Your prompt is split into tokens (roughly word pieces). Cost, limits and speed are all measured in tokens.", highlight: ["IN"] },
+    { title: "Attention over the window", body: "The model looks at every token in the context window and how they relate. Only what is in the window can influence the answer.", highlight: ["MODEL"] },
+    { title: "A probability for every possible next token", body: "The output is a distribution: 'Paris' 92%, 'France' 3%, and so on. Nothing is looked up; it is learned likelihood.", highlight: ["PROB"] },
+    { title: "Sample and append", body: "One token is picked (temperature controls how adventurous the pick is) and appended. Then the whole step runs again.", highlight: ["PICK", "APPEND"] },
+    { title: "Stop", body: "Generation ends at an end-of-turn token or when max_tokens is reached. That is why output tokens cost more time than input tokens: they are produced one by one.", highlight: ["STOP", "OUT"] },
+  ]}
+/>
+
 <Problem>
 You're asked to add an "AI summary" feature, or debug why the chatbot confidently invented a refund policy, or explain why the bill tripled. Treating the model as a magic black box leads to fragile features and surprises. You don't need to train models, but you do need a working **mental model of what an LLM is doing**, because it explains its strengths, its failure modes and its costs.
 </Problem>
@@ -68,6 +91,34 @@ Mitigations: **ground the model** by putting the facts in context ([RAG](/tracks
 | Following detailed instructions and examples | Guaranteeing determinism |
 | Multi-step reasoning on familiar problem shapes | Strict real-time latency at very low cost |
 | Using tools when given clear definitions | Knowing what it doesn't know (calibration varies) |
+
+## In production
+
+<ErrorCase
+  error="Confident but false answers (hallucination)"
+  symptom="The assistant cites a policy clause, API method or number that doesn't exist."
+  cause="The model predicts plausible text; the fact wasn't in its context and it wasn't allowed to say 'I don't know'."
+  fix={["Put the facts in context (RAG or tools) and ask for answers only from them, with citations", "Allow and encourage 'I don't know' when the context lacks the answer"]}
+  prevent="Groundedness checks in evals and on sampled production traffic."
+/>
+
+<ErrorCase
+  error="Answer cut off mid-sentence"
+  symptom="Replies or JSON end abruptly, especially for long inputs."
+  cause="The reply hit max_tokens; stop_reason was max_tokens but the code treated it as complete."
+  fix="Check stop_reason on every response; raise max_tokens or ask for shorter output; continue or retry when truncated."
+  prevent="Alert on the rate of max_tokens stops per feature."
+/>
+
+<WhatHappens
+  question="What happens if you ask the same question twice with temperature above zero?"
+  answer="You may get two different answers, because each token is sampled from a probability distribution. For reproducible behavior, test over many runs, use low temperature where wording consistency matters, and never rely on one sample in an eval."
+/>
+
+<WhatHappens
+  question="What happens if you ask a model about an event after its training cutoff without giving it any sources?"
+  answer="It either says it doesn't know or, worse, produces a plausible guess. Anything current must come from your context: retrieval, tools or the prompt."
+/>
 
 <Quiz
   question="Your chatbot gives confident but wrong answers about your company's return policy. What's the most effective fix?"

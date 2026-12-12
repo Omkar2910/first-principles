@@ -7,6 +7,25 @@ level: mid
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+A coding agent is a model running in a loop with tools for your codebase: read files, search, edit, run commands and tests. Inside, it is the same agent loop as any other, plus a **harness** that controls it: project instruction files it reads at the start, permission rules for what it may run, hooks that check its actions, skills it loads for specific jobs, and subagents for focused side tasks. Your job shifts from typing code to giving clear context, framing tasks, and verifying results.
+</ConceptFirst>
+
+<Diagram
+  caption="Inside a coding agent: the loop, and the harness around it."
+  code={`flowchart LR
+    T[Your task] --> L[Agent loop: think, call tools, read results]
+    CTX[Project instructions: CLAUDE.md or AGENTS.md] --> L
+    SK[Skills: loaded when relevant] --> L
+    L --> P{Permission rules and hooks}
+    P -->|allowed| TOOLS[Read, search, edit, run tests, git]
+    P -->|ask| YOU[You approve or deny]
+    TOOLS --> L
+    L --> SUB[Subagents: focused side tasks in clean context]
+    SUB --> L
+    L --> OUT[Diff, test results, summary]`}
+/>
+
 <Problem>
 Two engineers use the same AI coding agent. One ships twice as fast with fewer bugs. The other produces large, plausible-looking diffs that break subtle invariants, and spends the saved time debugging. The difference isn't the tool; it's **how they work with it**: how they frame tasks, provide context, verify results and review code. In the AI-native era, this is a core engineering skill.
 </Problem>
@@ -65,6 +84,34 @@ Keep diffs reviewable: small PRs, clear commit messages, one concern per change.
 ## Your growth as an engineer
 
 AI shifts value toward **judgment**: system design, requirements clarity, taste in code, review skill, debugging intuition and understanding the domain. Use agents to go faster, but keep **understanding** what ships; ask the agent to explain unfamiliar code it wrote, and occasionally write critical pieces yourself to keep skills sharp.
+
+## In production
+
+<ErrorCase
+  error="Agent 'fixes' failing tests by weakening them"
+  symptom="All tests pass, but assertions were removed or loosened, or the code special-cases the test input."
+  cause="The task said 'make the tests pass' without saying the tests define correct behavior."
+  fix="State that tests are the specification and must not be changed without approval; review test diffs first."
+  prevent="Protect test files with a permission rule or hook, and check test changes in review."
+/>
+
+<ErrorCase
+  error="Agent changes too much at once"
+  symptom="A 2,000-line diff touching 40 files for a 'small' change; review is impossible."
+  cause="A broad task with no plan step and no scope limits."
+  fix="Ask for a plan first, approve it, then implement in small steps with a commit per step."
+  prevent="Keep tasks small; use plan modes; cap diff size in your workflow."
+/>
+
+<WhatHappens
+  question="What happens if your project instruction file is 2,000 lines long?"
+  answer="It is loaded into every session, costing tokens and attention, and much of it is stale or irrelevant to the task. Keep it short (how to build and test, key rules, pointers) and load deeper context on demand."
+/>
+
+<WhatHappens
+  question="What happens if the agent can run any shell command without approval on your laptop?"
+  answer="A misunderstanding or a prompt injection from a file it read can delete data, leak secrets or push code. Use permission rules (allow safe commands, ask for risky ones, deny destructive ones) and sandboxing."
+/>
 
 <Quiz
   question="An agent produces a 900-line PR implementing a feature, and all tests pass. What's the best next step?"

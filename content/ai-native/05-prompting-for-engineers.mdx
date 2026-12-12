@@ -7,6 +7,20 @@ level: junior
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+A prompt is a **specification written for a very capable new colleague** who knows nothing about your company, your users or what "good" looks like. The clearer the spec (the role, the task, the context, the rules and the exact output you want), the better the result. Treat prompts like code: version them, review them, and test them against examples before you ship a change.
+</ConceptFirst>
+
+<Diagram
+  caption="The parts of a production prompt, from most stable to most specific."
+  code={`flowchart TD
+    R[Role and goal] --> C[Context: who the users are, what the product does]
+    C --> RU[Rules and constraints: must and must not]
+    RU --> EX[Examples: 2-5 diverse, canonical]
+    EX --> D[Data for this request, in tags]
+    D --> O[Output contract: exact format or schema]`}
+/>
+
 <Problem>
 Your LLM feature works in the demo, then fails in production: inconsistent formats break the JSON parser, edge cases produce nonsense, and a small wording change makes things worse in ways nobody notices for a week. Prompting isn't magic phrasing. It's **writing a clear specification for a very capable but literal-minded colleague** who has no context except what you give them, plus engineering discipline around it.
 </Problem>
@@ -82,6 +96,34 @@ validator.validate(t);                              // business validation still
 - Relying on ALL-CAPS threats ("NEVER EVER…") instead of clear reasoning.
 - No examples for format-sensitive tasks.
 - Letting user input flow unseparated into instructions (prompt injection, see [LLM security](/tracks/ai-native/llm-security)).
+
+## In production
+
+<ErrorCase
+  error="A prompt tweak fixes one case and breaks five others"
+  symptom="After a 'small' prompt change, unrelated complaints start arriving."
+  cause="The change was tested on the one failing example, not on a regression set."
+  fix="Roll back, add the failing case to the eval set, and test the change against the whole set."
+  prevent="Every prompt change goes through evals in CI, like a code change through tests."
+/>
+
+<ErrorCase
+  error="The model follows instructions hidden in user data"
+  symptom="A document or email the model is summarising changes its behavior ('ignore previous instructions...')."
+  cause="Instructions and untrusted data are mixed with no separation."
+  fix="Wrap data in clearly labelled tags, tell the model data is never instructions, and enforce risky actions in code."
+  prevent="Include injection examples in evals; see the LLM security lesson."
+/>
+
+<WhatHappens
+  question="What happens if your prompt has 40 rules, several of which contradict each other?"
+  answer="The model satisfies some rules and silently breaks others, and you can't predict which. Fewer, clearer rules at the right level of detail, plus examples of the hard cases, work far better than long rule lists."
+/>
+
+<WhatHappens
+  question="What happens if you ask for JSON in prose ('reply in JSON') without a schema or structured outputs?"
+  answer="Most replies parse, but some include extra text, wrong field names or truncated output, and your parser fails in production. Use native structured outputs or a schema, validate every reply, and handle failures."
+/>
 
 <Quiz
   question="Your extraction prompt returns valid JSON 97% of the time; the other 3% break the parser. What's the most robust fix?"

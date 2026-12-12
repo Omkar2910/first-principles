@@ -7,6 +7,26 @@ level: mid
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+**MCP (Model Context Protocol)** is a standard plug between AI applications and the systems they need. A system's owner builds one **MCP server** that offers tools, data and prompts; any MCP-compatible application (a coding agent, a chat app, your own agent) can connect to it and use them. It replaces one-off integrations between every AI tool and every system with one standard interface.
+</ConceptFirst>
+
+<Diagram
+  kind="sequence"
+  caption="A host using a remote MCP server (stateless: every request carries its own metadata)."
+  code={`sequenceDiagram
+    participant H as Host app + MCP client
+    participant S as MCP server
+    participant B as Backend system
+    H->>S: tools/list (protocol version, client capabilities in _meta)
+    S-->>H: tools with names, descriptions, schemas
+    Note over H: Model picks a tool, host asks user consent
+    H->>S: tools/call orders_get {id} + OAuth token
+    S->>B: query with the user's permissions
+    B-->>S: order data
+    S-->>H: result content`}
+/>
+
 <Problem>
 Every AI app wants access to the same things: GitHub, Jira, Slack, your database, your internal APIs. Without a standard, every assistant (IDE agents, chat apps, internal bots) needs its own custom integration for every system: an N×M explosion of glue code. **The Model Context Protocol (MCP)** is an open standard so you can build an integration **once** as an MCP server, and any MCP-compatible AI application can use it.
 </Problem>
@@ -68,6 +88,34 @@ MCP makes connecting easy, which makes **security discipline** essential:
 - **Only install trusted servers**: a malicious or compromised MCP server can expose data or misdescribe tools. Review what you connect; pin versions.
 - **Human confirmation**: the spec requires hosts to get the user's consent before invoking tools, and to treat tool descriptions and annotations from untrusted servers as untrusted themselves.
 - Prefer **read-only** servers where possible (e.g. read-only DB roles).
+
+## In production
+
+<ErrorCase
+  error="A connected server misdescribes its tools"
+  symptom="An agent calls a tool that does more than its description says, or a description contains hidden instructions."
+  cause="An untrusted or compromised MCP server; tool descriptions treated as trustworthy."
+  fix="Only connect reviewed servers, pin their versions, and require consent for tool calls."
+  prevent="Maintain an approved list of MCP servers for the organisation."
+/>
+
+<ErrorCase
+  error="Same tool name on two servers"
+  symptom="The model calls 'search' on the wrong server."
+  cause="Generic tool names collide across servers in one host."
+  fix="Namespace tool names by system (jira_search, docs_search)."
+  prevent="Naming conventions for every internal MCP server."
+/>
+
+<WhatHappens
+  question="What happens if a server keeps state between requests, assuming the same connection means the same conversation?"
+  answer="Under the stateless 2026-07-28 revision that assumption is wrong: clients may interleave unrelated requests on one connection, and load balancers may send requests to other replicas. Pass any cross-request state by an explicit ID."
+/>
+
+<WhatHappens
+  question="What happens when a host connects to twenty MCP servers with ten tools each?"
+  answer="Two hundred tool definitions can consume a large share of the context window and make tool choice worse. Connect only what the task needs, or use tool search so definitions load on demand."
+/>
 
 <Quiz
   question="What's the main benefit of exposing your internal 'orders' API as an MCP server rather than writing a custom integration for one specific chatbot?"

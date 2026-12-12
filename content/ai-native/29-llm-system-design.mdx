@@ -7,6 +7,10 @@ level: senior
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+Designing an LLM system is ordinary system design with one unusual dependency: a slow, probabilistic, rate-limited, metered service whose output must be checked. The framework stays the same (requirements, estimates, architecture, deep dives), with extra questions about context, tools, evals, safety and cost per request.
+</ConceptFirst>
+
 <Problem>
 Your AI feature is a hit. Now it has 50,000 users, costs $40,000 a month, has a p95 latency of 12 seconds, fails whenever the provider has a hiccup, and three teams are each calling LLM APIs differently with keys in their configs. Building **production LLM systems** is mostly classic backend engineering (gateways, caching, queues, retries, observability) applied to a new kind of dependency that is **slow, expensive, non-deterministic and rate-limited**.
 </Problem>
@@ -33,7 +37,17 @@ Clients ──▶ Your API / BFF ──▶ LLM Gateway (internal service or prox
           Retrieval (vector + keyword) · Tools/MCP servers · Eval & monitoring pipeline
 ```
 
-<Flow nodes={["App", "LLM gateway", "Router", "Cache", "Model provider(s)"]} caption="Centralize keys, quotas, routing, caching, retries and observability in one place." />
+<Diagram
+  caption="Centralise keys, quotas, routing, caching, retries and observability in one place."
+  code={`flowchart LR
+    APP[App] --> GW[LLM gateway: auth, quotas, logging]
+    GW --> RT{Router}
+    RT -->|simple| SMALL[Smaller model]
+    RT -->|complex| LARGE[Larger model]
+    GW --> CACHE[(Response and prompt cache)]
+    SMALL --> PROV[Model providers]
+    LARGE --> PROV`}
+/>
 
 ## Cost engineering
 
@@ -65,6 +79,26 @@ Levers, roughly in order of impact:
 ## Observability for AI
 
 Log/trace per request: prompt version, model, token counts (input/cached/output), latency (TTFT and total), cost, tool calls, retrieval results, and quality signals (user feedback, judge scores). Attribute cost per feature/team/customer. That's how you find the feature quietly burning 60% of the budget.
+
+## In production
+
+<ErrorCase
+  error="Costs grow faster than usage"
+  symptom="Monthly spend doubles while traffic grows 20%."
+  cause="Longer contexts, more agent steps and retries per request; no per-feature cost tracking."
+  fix="Track cost per request and per successful task; cache stable prefixes; route simple requests to smaller models."
+  prevent="Set budgets and alerts per feature from launch."
+/>
+
+<WhatHappens
+  question="What happens if the design has no answer for 'the model provider is down for an hour'?"
+  answer="The feature fails for an hour, and so may anything that depends on it synchronously. Design a fallback (another region, platform or model), a queue for work that can wait, and a clear degraded experience."
+/>
+
+<WhatHappens
+  question="What happens if you estimate cost from average prompt size but some users paste 200-page documents?"
+  answer="The long tail dominates cost and latency. Cap input size, summarise or retrieve from large documents, and estimate with the distribution, not just the mean."
+/>
 
 <Quiz
   question="A support assistant sends a 6,000-token system prompt (policies + tool definitions) followed by the user's message on every request. What's the highest-leverage cost and latency optimization?"

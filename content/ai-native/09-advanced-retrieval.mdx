@@ -42,6 +42,8 @@ Embedding search compares a question vector with chunk vectors computed **separa
 
 So retrieve wide (top 50–150 from hybrid search) for **recall**, then rerank and keep the top 3–10 for **precision**. This one change often fixes more bad answers than any prompt tweak.
 
+<RagPipelineSim />
+
 ## Fix 3: contextual retrieval
 
 A chunk like "The limit is 5 per day" is useless alone: which limit, which product? **Contextual retrieval** prepends a short, generated description of where the chunk sits in its document before you embed and index it:

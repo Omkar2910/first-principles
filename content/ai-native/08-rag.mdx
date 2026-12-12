@@ -7,6 +7,10 @@ level: mid
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+**Retrieval-augmented generation (RAG)** means: before the model answers, look up the most relevant pieces of your own documents and put them in the prompt, then ask the model to answer **only from them, with citations**. It lets a general model answer questions about your private, current data without retraining it. Most RAG quality problems are retrieval problems: the right passage never reached the model.
+</ConceptFirst>
+
 <Problem>
 You want an assistant that answers questions about your company's docs, policies, tickets or codebase. The model doesn't know any of it, and you can't fine-tune every time a document changes. **RAG** retrieves the relevant pieces of your data at question time and puts them in the prompt, so the model answers from **current, authoritative, permission-checked** information, with citations.
 </Problem>
@@ -30,7 +34,22 @@ QUERY (online)
     → return answer + citations (links)
 ```
 
-<Flow nodes={["Question", "Retrieve (hybrid + filters)", "Rerank", "Prompt with context", "LLM", "Answer + citations"]} />
+<StepThrough
+  caption="One RAG query from question to cited answer."
+  code={`flowchart LR
+    Q[Question + user identity] --> RET[Retrieve: hybrid search with permission filter]
+    RET --> RR[Rerank, keep top 5]
+    RR --> P[Prompt: instructions + sources in tags + question]
+    P --> LLM[Model]
+    LLM --> A[Answer with citations]`}
+  steps={[
+    { title: "Start with who is asking", body: "The user's identity travels with the question, so only documents they may see are searched.", highlight: ["Q"] },
+    { title: "Retrieve wide", body: "Hybrid search (meaning plus keywords) with metadata filters returns dozens of candidates.", highlight: ["RET"] },
+    { title: "Rerank narrow", body: "A reranker scores each candidate against the question; keep the best few to avoid burying the answer.", highlight: ["RR"] },
+    { title: "Build the prompt", body: "Instructions to answer only from the sources, the sources in labelled tags, then the question.", highlight: ["P"] },
+    { title: "Answer with citations", body: "The model answers and cites which source supports each claim, so users and checks can verify it.", highlight: ["LLM", "A"] },
+  ]}
+/>
 
 <MentalModel>
 RAG is an **open-book exam**. Instead of hoping the student memorized everything (training data), you let them look up the relevant pages in the textbook (retrieval) and answer from those pages, citing page numbers. The answer quality depends on two things: whether they found the right pages, and whether they read them carefully.
@@ -76,6 +95,34 @@ Evaluate the two halves separately ([Evals](/tracks/ai-native/evals)):
 - **Long context**: if your knowledge base is small (fits in the window), just include it all, maybe with prompt caching. Simpler than RAG.
 - **RAG**: large or frequently changing knowledge, per-user permissions, need for citations.
 - **Fine-tuning**: teaches **style, format or specialized behavior**, not reliable fact storage. It doesn't replace retrieval for facts that change.
+
+## In production
+
+<ErrorCase
+  error="The answer ignores the retrieved document"
+  symptom="The right passage was retrieved, but the answer contradicts it or adds facts from nowhere."
+  cause="The prompt doesn't require answering only from context, or the right chunk was buried among many."
+  fix="Instruct answers only from the provided sources with citations, allow 'not found', rerank and keep fewer chunks."
+  prevent="Measure faithfulness (groundedness) separately from retrieval in evals."
+/>
+
+<ErrorCase
+  error="Stale or deleted content keeps appearing"
+  symptom="Answers quote a policy that was replaced or removed weeks ago."
+  cause="The index is rebuilt in batches and deletions never propagate."
+  fix="Index from change events, including deletes; store updated dates; prefer the newest version."
+  prevent="Monitor index freshness per source."
+/>
+
+<WhatHappens
+  question="What happens if permission filtering happens after retrieval, just before showing results?"
+  answer="The model has already read the restricted chunk and may quote it in the answer. Filter by the user's permissions inside the search query, so restricted content never reaches the model."
+/>
+
+<WhatHappens
+  question="What happens if the answer isn't in the documents at all?"
+  answer="Without explicit permission to say 'I couldn't find this in the documents', the model tends to answer from general knowledge or invent something. Make 'not found' an allowed, tested outcome."
+/>
 
 <Quiz
   question="Your RAG assistant answers 'I couldn't find this' for questions whose answers are definitely in the docs. Where do you look first?"
