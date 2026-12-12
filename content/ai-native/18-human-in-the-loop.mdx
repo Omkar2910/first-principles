@@ -1,0 +1,136 @@
+---
+section: Agents
+title: Human in the Loop
+description: Approval gates, autonomy levels from explain-only to fully automated, designing reviews people actually do, and audit trails.
+minutes: 12
+level: mid
+---
+
+<ConceptFirst>
+The question isn't "should AI be autonomous?" but **"which actions can it take alone, and which need a person?"** Reading data, drafting text and running tests are low risk. Sending money, deleting data, emailing customers and deploying to production are not. Human-in-the-loop design puts approval gates exactly where the risk is, raises autonomy step by step as evidence builds up, and records who approved what.
+</ConceptFirst>
+
+<Diagram
+  caption="Gate by risk, not by habit: low-risk actions flow, high-risk ones wait for a person."
+  code={`flowchart LR
+    A[Agent proposes an action] --> C{Risk class}
+    C -->|Read, draft, test| AUTO[Run automatically]
+    C -->|Reversible write| LOG[Run, log, allow undo]
+    C -->|Irreversible or external| ASK[Pause: show exactly what will happen]
+    ASK -->|Approved| RUN[Run and record approver]
+    ASK -->|Rejected| BACK[Return feedback to the agent]`}
+/>
+
+<Problem>
+A team gives an agent permission to resolve support tickets. To be safe, every action needs approval. Within a week, reviewers are clicking "approve" on 400 requests a day without reading them, including a refund to the wrong customer. Asking for approval on everything didn't make it safe; it trained people to stop looking. Approval has to be rare enough, and clear enough, to be real.
+</Problem>
+
+## Classify actions by risk
+
+| Class | Examples | Default |
+|---|---|---|
+| **Read** | Search docs, query a replica, read a file | Automatic |
+| **Draft / propose** | Write a reply, generate a patch, create a plan | Automatic; a human uses the output |
+| **Reversible write** | Edit a file in a branch, create a draft ticket, add a label | Automatic with logging and easy undo |
+| **Irreversible or external** | Send email, refund, delete, merge to main, deploy, change permissions | Human approval |
+| **Forbidden** | Disable audit logs, change its own permissions, access other tenants | Not available to the agent at all |
+
+The last row matters: some tools simply shouldn't exist in the agent's tool list.
+
+## Autonomy levels
+
+Raise autonomy per task type, with evidence, not all at once. One practical ladder:
+
+| Level | The agent... | A human... |
+|---|---|---|
+| **L0 Explain** | Answers questions about code or data; changes nothing | Does all the work |
+| **L1 Suggest** | Drafts changes for a human to apply | Reviews and applies everything |
+| **L2 Act with approval** | Makes changes in a sandbox or branch; asks before anything external | Approves each risky step and reviews the result |
+| **L3 Act, human reviews** | Completes whole tasks and opens a PR or report | Reviews the final result before it ships |
+| **L4 Automated** | Runs end to end within guardrails for a narrow task type | Monitors metrics and audits samples |
+
+Move a task type up a level when evals and production history show it's reliable, and down again when incidents show it isn't. An organisation can have code formatting at L4 while database migrations stay at L1.
+
+## Designing approvals people actually do
+
+- **Show exactly what will happen**: the recipient, the amount, the diff, the command, not "The agent wants to use the email tool."
+- **Explain why**: the agent's one-line reason and the evidence it used.
+- **Make the default safe**: timeouts mean "no", not "yes".
+- **Batch low-risk items, isolate high-risk ones**: one review for 20 label changes; a separate, clear review for one refund.
+- **Measure rubber-stamping**: if approval rates are 99.9% and review takes two seconds, either the gate isn't needed or nobody is really reviewing.
+
+## Approvals in agent frameworks
+
+Coding agents and agent SDKs build this in:
+
+- **Permission rules**: allow, ask or deny per tool and pattern (for example allow `git status`, ask for `git push`, deny `rm -rf`).
+- **Modes**: plan-only modes where the agent proposes and changes nothing, and modes that auto-accept edits but still ask for commands.
+- **Hooks**: code that runs before or after a tool call and can block it, so a rule is enforced deterministically rather than left to the model.
+- **Sandboxes**: limit what can be touched at all (file system, network), so even an approved mistake has a small blast radius.
+
+<MentalModel>
+Human-in-the-loop is how a bank treats a new teller. On day one they can look up balances (read) and prepare forms (draft). Deposits are reversible and checked at day's end. Large withdrawals need a supervisor's signature, with the amount and account in front of them. Nobody gives the new teller the vault keys. As the teller proves reliable, the signature limit goes up.
+</MentalModel>
+
+## Audit trails
+
+Every agent action, approved or automatic, should record: the run ID, the user it acted for, the tool and arguments (with secrets redacted), the result, the approver if any, and the time. This is what lets you answer "why did this refund happen?" months later, and it's often a regulatory requirement in finance.
+
+## In production
+
+<ErrorCase
+  error="Approval fatigue"
+  symptom="Reviewers approve hundreds of requests a day in seconds; a bad action slips through."
+  cause="Every action requires approval, including low-risk ones, so approval became a reflex."
+  fix="Remove approval from low-risk actions, batch medium ones, and make high-risk approvals show full details."
+  prevent="Track approval rate and time-to-approve per action type; investigate near-100% rates."
+/>
+
+<ErrorCase
+  error="A dangerous action ran without approval"
+  symptom="The agent deleted data or contacted a customer with no human sign-off."
+  cause="The 'ask first' rule lived only in the prompt, and the model skipped it."
+  fix="Enforce approval in code: a permission rule, a hook, or a tool that requires an approval token."
+  prevent="Treat any safety rule that exists only in a prompt as missing."
+/>
+
+<WhatHappens
+  question="What happens if an approval request times out and the system treats silence as approval?"
+  answer="Every unattended request becomes an automatic action, including at 3 a.m. when nobody's watching. Timeouts must deny, and the agent should report that it's waiting."
+/>
+
+<WhatHappens
+  question="What happens if the approval screen says only 'Agent wants to run send_email'?"
+  answer="The reviewer can't judge it, so they either approve blindly or reject everything. Show the recipient, subject, body and the reason, so a decision takes seconds and is meaningful."
+/>
+
+<Quiz
+  question="Where should an 'ask before deleting' rule be enforced for a production agent?"
+  options={["In the system prompt, in capital letters", "In code: a permission rule, hook or approval-gated tool", "In the user's message", "In the model's temperature setting"]}
+  answer={1}
+  explanation="Prompts guide behavior; they don't guarantee it. Anything that must never happen without approval has to be enforced outside the model."
+/>
+
+<Quiz
+  question="A support agent's refund approvals are 99.8% approved, each in under three seconds. What does that suggest?"
+  options={["The agent is perfect and approvals can be removed safely", "Reviewers are probably rubber-stamping; review what's shown, the risk thresholds and the volume", "Approvals should be required for read actions too", "Nothing; this is ideal"]}
+  answer={1}
+  explanation="Near-total approval at that speed signals approval fatigue. Either the gate is mis-scoped (too many low-risk items) or the request lacks the detail needed for a real decision."
+/>
+
+<SeniorLens>
+Seniors frame autonomy as a **per-task-type dial backed by evidence**, not a yes/no. They classify tools by risk, remove forbidden capabilities entirely, enforce gates in code, design approval screens for fast real decisions, and keep audit trails. When an interviewer asks "how would you make this agent safe?", walking through risk classes, autonomy levels and enforcement points is far stronger than "we'd add human review".
+</SeniorLens>
+
+<KeyTakeaways>
+- Gate by risk: reads and drafts flow; irreversible or external actions wait for a person
+- Raise autonomy per task type as evidence builds; lower it after incidents
+- Approval screens must show exactly what will happen, and timeouts must deny
+- Enforce gates in code; record every action in an audit trail
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Claude Code: how it works](https://code.claude.com/docs/en/how-claude-code-works)**: checkpoints and controlling what the agent can do.
+- **[Claude Code: hooks](https://code.claude.com/docs/en/hooks-guide)**: deterministic checks before and after tool calls.
+- **[OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/)**: "Excessive Agency" and why least privilege matters for agents.
+</GoDeeper>

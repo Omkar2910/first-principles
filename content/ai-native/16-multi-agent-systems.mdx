@@ -1,0 +1,153 @@
+---
+section: Agents
+title: Multi-Agent Systems
+description: Orchestrators and subagents, handing work over through files, shared state, when several agents beat one, and what it costs.
+minutes: 14
+level: senior
+---
+
+<ConceptFirst>
+A **multi-agent system** splits one job across several model instances, each with its own context window, instructions and tools. Usually one **orchestrator** plans and delegates, and **subagents** each do a focused piece and report back. It works because each agent gets a clean, focused window, and independent pieces can run in parallel. It costs a lot more tokens, and it adds coordination problems: duplicated work, lost information between agents, and errors that compound. Use it when the work is broad and splits into independent parts, not as a default.
+</ConceptFirst>
+
+<Diagram
+  caption="Orchestrator-workers: subagents explore in their own windows and return condensed results."
+  code={`flowchart TD
+    U[Task] --> O[Orchestrator: plan, delegate, combine]
+    O -->|objective, format, boundaries| A1[Subagent A]
+    O -->|objective, format, boundaries| A2[Subagent B]
+    O -->|objective, format, boundaries| A3[Subagent C]
+    A1 -->|1-page findings| O
+    A2 -->|1-page findings| O
+    A3 -->|1-page findings| O
+    O --> R[Final answer or change]
+    A1 -.reads 40 files.-> X1[(Own context)]
+    A2 -.runs 12 searches.-> X2[(Own context)]`}
+/>
+
+<Problem>
+One agent is asked to "find every place our services call the legacy auth API and propose a migration plan". It opens 300 files across 12 repositories. By file 80 its context is full of code it no longer needs, and it starts missing calls. Split the work instead: one subagent per repository, each with a clean window, each returning a short list of call sites. The orchestrator only ever sees 12 short reports.
+</Problem>
+
+## When several agents beat one
+
+- **Breadth**: the work splits into independent parts (search several sources, analyse several repos, review several files).
+- **Context isolation**: each part needs lots of reading, but only a small conclusion has to come back.
+- **Parallelism**: wall-clock time matters, and parts don't depend on each other.
+- **Specialisation**: parts need different tools or instructions (a test writer and a security reviewer).
+
+When they **don't** help: tightly coupled work where every step depends on the last, tasks that fit easily in one window, or anything where agents must constantly share the same changing state, like many agents editing the same file.
+
+## What the evidence says
+
+Anthropic's multi-agent research system (an Opus orchestrator with Sonnet subagents) outperformed a single Opus agent by 90.2% on their internal research evaluation. The same write-up reports that agents use about 4× the tokens of a chat interaction, and multi-agent systems about 15×. Most of the gain came from spending more tokens in parallel, focused windows. So the question is always: **is this task valuable enough to pay several times more?**
+
+## Designing the handoffs
+
+The orchestrator is a manager writing briefs. Each subagent brief needs:
+
+1. **An objective**: exactly what to find or do.
+2. **An output format**: a fixed structure the orchestrator can merge.
+3. **Tools and sources**: what to use, what to avoid.
+4. **Boundaries**: what is out of scope, so two subagents don't do the same work.
+5. **Effort guidance**: how deep to go. Simple questions shouldn't spawn ten agents.
+
+### Hand off through files, not chat
+
+Passing results as chat messages through the orchestrator loses detail and bloats its context. A sturdier pattern is a **shared workspace**: each agent writes its output to a file (a findings document, a spec, a patch), and passes a short reference. Later agents read the files they need. This is how spec-driven workflows hand work from a planner to a coder to a reviewer (see [Spec-driven development](/tracks/ai-native/spec-driven-development)).
+
+<StepThrough
+  caption="A planner → coder → reviewer pipeline that hands over through files."
+  code={`flowchart LR
+    P[Planner agent] -->|writes| SPEC[spec.md and tasks.md]
+    SPEC --> C[Coder agent]
+    C -->|writes| PATCH[Code changes and notes.md]
+    PATCH --> R[Reviewer agent]
+    R -->|writes| REV[review.md]
+    REV -->|issues found| C
+    REV -->|approved| H[Human approves the PR]`}
+  steps={[
+    { title: "Plan", body: "The planner reads the story and the codebase map, and writes a spec and a task list to files. It doesn't write code.", highlight: ["P", "SPEC"] },
+    { title: "Code", body: "The coder starts with a clean window: just the spec, the tasks and the files it needs. It writes changes and short notes on decisions.", highlight: ["C", "PATCH"] },
+    { title: "Review", body: "The reviewer reads the spec and the diff (not the coder's whole transcript) and writes findings. A fresh window makes it a genuinely independent check.", highlight: ["R", "REV"] },
+    { title: "Loop or finish", body: "Issues go back to the coder; approval goes to a human. Every handoff is a file you can read, diff and audit.", highlight: ["REV", "C", "H"] },
+  ]}
+/>
+
+## Common failure modes
+
+| Failure | Why it happens | Fix |
+|---|---|---|
+| Duplicated work | Vague briefs with overlapping scope | Explicit boundaries per subagent |
+| Lost information | Subagent summaries drop key detail | Fixed output formats; write full findings to files |
+| Over-spawning | Orchestrator launches many agents for a simple question | Effort rules scaled to task complexity |
+| Compounding errors | One subagent's mistake becomes the orchestrator's premise | Independent verification; ask for sources and evidence |
+| Conflicting edits | Several agents change the same files | Partition work by file or module; one writer per file |
+| Runaway cost | No budget per agent | Token and step caps per subagent and overall |
+
+<MentalModel>
+A multi-agent system is a **project lead with a team of researchers**. The lead doesn't read every source; each researcher goes deep in one area and hands back a one-page memo in an agreed format. It's faster and more thorough than one person, but it costs several salaries, and it only works if the lead writes clear briefs that don't overlap.
+</MentalModel>
+
+## Observability matters more
+
+With several agents, you need to trace **which agent did what, with which inputs, and why**. Give each run and subagent an ID, log the briefs and outputs, and record tokens per agent. Without this, debugging "the final answer was wrong" means guessing which of six agents introduced the error. See [Observability for LLM apps](/tracks/ai-native/observability-for-llm-apps).
+
+## In production
+
+<ErrorCase
+  error="Multi-agent bill shock"
+  symptom="Cost per task is 10–20× the single-agent prototype."
+  cause="Every request spawns several subagents regardless of difficulty."
+  fix="Route simple requests to a single agent; let the orchestrator spawn subagents only when the task's breadth calls for it; cap tokens per subagent."
+  prevent="Track cost per task by type, and compare quality gains against the extra cost in evals."
+/>
+
+<ErrorCase
+  error="Subagents return inconsistent results that can't be merged"
+  symptom="The orchestrator's final answer contradicts itself or misses parts."
+  cause="No fixed output format; each subagent reports differently."
+  fix="Specify a strict output structure in every brief and validate it before merging."
+  prevent="Unit-test the merge step with recorded subagent outputs."
+/>
+
+<WhatHappens
+  question="What happens if two coding subagents edit the same file in parallel?"
+  answer="Their changes conflict or one silently overwrites the other, and neither knows. Partition work so each file has one writer, or run the dependent steps in sequence."
+/>
+
+<WhatHappens
+  question="What happens if the reviewer agent is given the coder's full transcript?"
+  answer="It inherits the coder's assumptions and reasoning, so it's no longer an independent check, and its window fills with noise. Give the reviewer the spec and the diff, and let it form its own view."
+/>
+
+<Quiz
+  question="Which task benefits most from a multi-agent design?"
+  options={["Reformatting one short paragraph", "Surveying 12 repositories for uses of a deprecated API and summarising each", "A step-by-step calculation where each step needs the previous result", "Answering a single FAQ question"]}
+  answer={1}
+  explanation="Broad, independent, read-heavy parts with small outputs are the sweet spot: each subagent gets a clean window, they run in parallel, and only summaries come back."
+/>
+
+<Quiz
+  question="Why hand work between agents through files rather than passing everything through the orchestrator's chat?"
+  options={["Files are faster than memory", "Files keep full detail, are auditable, and keep the orchestrator's context small", "Models can't read chat messages", "It's required by MCP"]}
+  answer={1}
+  explanation="Files preserve detail that summaries drop, can be diffed and reviewed by humans, and let each agent load only what it needs."
+/>
+
+<SeniorLens>
+The senior take is skeptical: multi-agent designs are a cost and complexity trade, not an upgrade. In an interview, justify them with breadth, context isolation and parallelism; quantify the token multiple; describe briefs with objectives, formats and boundaries; hand off through files; and show how you'd trace, budget and evaluate the system. Mention that independent review only works if the reviewer doesn't inherit the author's context.
+</SeniorLens>
+
+<KeyTakeaways>
+- Orchestrator plans and delegates; subagents work in clean windows and return condensed results
+- Worth it for broad, independent, read-heavy work; not for tightly coupled steps
+- Expect several times the tokens of a single agent; scale effort to task complexity
+- Clear briefs (objective, format, tools, boundaries) and file-based handoffs prevent most failures
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: How we built our multi-agent research system](https://www.anthropic.com/engineering/built-multi-agent-research-system)**: the measured gains, token costs and prompting lessons.
+- **[Claude Code: subagents](https://code.claude.com/docs/en/sub-agents)**: defining focused subagents with their own tools and instructions.
+- **[Anthropic: Building effective agents](https://www.anthropic.com/research/building-effective-agents)**: the orchestrator-workers pattern in context.
+</GoDeeper>

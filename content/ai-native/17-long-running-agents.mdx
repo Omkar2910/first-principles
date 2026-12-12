@@ -1,0 +1,132 @@
+---
+section: Agents
+title: Long-Running Agents
+description: Agents that work across many sessions: progress files, feature lists, checkpoints, resumability, memory, and how to stop them declaring victory too early.
+minutes: 12
+level: senior
+---
+
+<ConceptFirst>
+Some tasks take longer than one context window, or one session: building a feature end to end, migrating a codebase, a week-long research project. A **long-running agent** survives that by keeping its state **outside** the model: a progress log, a list of what's done and what isn't, version control, and a standard way to start. Each new session reads that state, picks one next step, does it, tests it, and writes the state back. The model forgets; the files remember.
+</ConceptFirst>
+
+<Diagram
+  kind="state"
+  caption="Each session follows the same loop, so any session can pick up where the last left off."
+  code={`stateDiagram-v2
+    [*] --> Orient: read progress log and git history
+    Orient --> Verify: start the app, run a basic test
+    Verify --> Fix: something is broken
+    Fix --> Verify
+    Verify --> Pick: all good
+    Pick --> Work: one unfinished item
+    Work --> Test: test end to end
+    Test --> Work: failed
+    Test --> Record: passed
+    Record --> [*]: commit, update progress, mark item done`}
+/>
+
+<Problem>
+You ask an agent to build a small web app. In the first session it writes half of everything and runs out of context. The second session starts fresh, can't tell what works, rewrites parts that were fine, and declares the app finished because it "looks complete". Nothing was tested end to end. Without external state and a discipline for each session, long tasks drift, repeat and end early.
+</Problem>
+
+## The state lives in files
+
+A harness that works well in practice (described by Anthropic for multi-session coding) keeps three kinds of state:
+
+| File | Purpose |
+|---|---|
+| **Progress log** (for example `progress.txt`) | What each session did, what's blocked, what's next. Human-readable. |
+| **Feature or task list** (structured, such as JSON) | Every item in scope with a `passes: false/true` field. Defines "done" up front so no session can quietly shrink the scope. |
+| **Version control** | A commit after each working change, with a clear message. Lets the agent see what changed, and roll back mistakes. |
+
+Plus a **start script** (such as `init.sh`) so every session runs the app the same way, without rediscovering how.
+
+Structured formats like JSON for the task list help: models are less likely to rewrite or trim a JSON list than a Markdown checklist, and code can check it.
+
+## Two roles, one harness
+
+- **Initializer session**: runs once. Expands the request into the full task list, sets up the environment, writes the start script, makes the first commit.
+- **Worker sessions**: every session after. Follow the loop in the diagram: orient, verify nothing is broken, pick **one** unfinished item, implement it, **test it the way a user would**, then commit and update the files.
+
+Doing **one item per session** is the key discipline. It stops the agent from trying to do everything at once and leaving a half-broken codebase.
+
+## Testing is what makes "done" mean done
+
+Agents tend to mark work complete when the code looks right. Require real evidence before an item's status flips: end-to-end tests, browser automation that clicks through the feature, or a passing test suite. Unit tests or a single `curl` often aren't enough to catch integration bugs.
+
+## Checkpoints and resumability
+
+For agents running as backend jobs (not just coding sessions):
+
+- **Persist state after each step** (task, step number, tool results that matter, decisions) in a database or object store, keyed by a run ID.
+- **Make steps idempotent**, so resuming after a crash doesn't repeat side effects.
+- **Use a durable workflow engine** (Temporal, AWS Step Functions, Azure Durable Functions) when agent runs span hours, need retries and must survive deployments.
+- **Set budgets** per run: maximum steps, tokens, wall-clock time, and cost. Stop and report when they're hit.
+
+## Memory across sessions
+
+Beyond task state, agents benefit from **durable memory**: facts about the project and the user that stay true (build commands, conventions, decisions and their reasons). Coding agents keep this in project instruction files (such as `CLAUDE.md` or `AGENTS.md`) and memory files. Keep memory short, curated and current; stale memory misleads every future session.
+
+<MentalModel>
+A long-running agent is a **relay team of contractors on shift work**. Each contractor arrives with no memory of yesterday. The job only works if there is a site logbook (progress), a punch list with every item ticked only after inspection (task list with tests), photos of each finished stage (commits), and a standard morning routine: read the logbook, check nothing broke overnight, take the next item, finish it, sign it off.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="Agent declares the task finished too early"
+  symptom="A session reports 'done' while many features don't work."
+  cause="No explicit definition of done; status was judged by reading code, not by testing."
+  fix="Create a full task list up front with a pass/fail field per item; allow flipping to pass only after an end-to-end test."
+  prevent="Have a final verification session (or a separate reviewer agent) re-test every item."
+/>
+
+<ErrorCase
+  error="Each session breaks what the last one built"
+  symptom="Regressions pile up; later sessions spend their time fixing old features."
+  cause="Sessions start new work without checking the app still runs; no commits to roll back to."
+  fix="Start each session by running the app and a smoke test; commit after every working change."
+  prevent="Make the smoke test part of the start script."
+/>
+
+<WhatHappens
+  question="What happens if the task list is a Markdown checklist that the agent is allowed to edit freely?"
+  answer="Over time items get reworded, merged or deleted, and the scope quietly shrinks until the agent can claim it's done. A structured list where agents may only change the status field, checked by code, prevents that."
+/>
+
+<WhatHappens
+  question="What happens to a backend agent job mid-run when you deploy a new version of the service?"
+  answer="Without checkpoints, the run is lost and must restart, possibly repeating side effects. With state saved per step and idempotent steps (or a durable workflow engine), it resumes from the last completed step."
+/>
+
+<Quiz
+  question="What's the most important discipline for worker sessions in a multi-session coding harness?"
+  options={["Use the largest model available", "Work on one item per session, verify it end to end, then commit and update progress", "Rewrite the code from scratch each session for consistency", "Skip testing to save tokens"]}
+  answer={1}
+  explanation="One verified item per session keeps the codebase working and the state accurate. It stops the agent trying to do everything at once and leaving things half-broken."
+/>
+
+<Quiz
+  question="Why define the full task list in the first session?"
+  options={["It's required by the API", "So later sessions can't redefine 'done' and stop early, and can always see what remains", "To use more tokens up front", "Models can't plan later"]}
+  answer={1}
+  explanation="A fixed, explicit scope gives every later session a checklist to work from and makes premature 'done' claims easy to catch."
+/>
+
+<SeniorLens>
+Long-running agents are a systems problem, not a prompting problem. Seniors design the state model (what's persisted, where, keyed by what), idempotency for resumption, budgets, and a verification step that's independent of the worker. In interviews, mention durable workflow engines for backend agents, version control as the agent's undo button, and the specific failure of agents declaring victory early.
+</SeniorLens>
+
+<KeyTakeaways>
+- The model forgets between sessions; progress files, task lists and commits remember
+- An initializer sets up scope and environment; workers do one verified item per session
+- Require end-to-end evidence before marking work done
+- Backend agents need checkpoints, idempotent steps, budgets, and often a durable workflow engine
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: Effective harnesses for long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)**: the initializer and worker pattern, progress files and feature lists.
+- **[Claude Code: memory](https://code.claude.com/docs/en/memory)**: project instruction files and how memory is loaded.
+- **[Temporal documentation](https://docs.temporal.io/)**: durable execution for long-running workflows.
+</GoDeeper>
