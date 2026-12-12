@@ -1,0 +1,142 @@
+---
+section: Production
+title: Observability for LLM Apps
+description: Tracing every model call, tool call and agent step; OpenTelemetry GenAI conventions; cost, latency and quality dashboards; and debugging from traces.
+minutes: 13
+level: mid
+---
+
+<ConceptFirst>
+A normal service fails loudly: an exception, a 500, a timeout. An LLM feature often fails **quietly**: it returns a fluent, wrong answer with a 200 status. So observability for AI systems has to capture more than errors and latency. You need a **trace of every step** (which prompt version, which documents were retrieved, which tools were called with what, how many tokens, what it cost) and **quality signals** next to the usual ones. Then when a user says "it gave me nonsense", you can open that exact run and see why.
+</ConceptFirst>
+
+<Diagram
+  caption="One agent run as a trace: a parent span with child spans for each step."
+  code={`flowchart TD
+    R[Span: agent run: user 812, prompt v14, 9.2 s, $0.031] --> A[Span: retrieval: 50 candidates, top 5 kept, 180 ms]
+    R --> B[Span: model call 1: 6,200 in / 310 out tokens, 2.1 s]
+    R --> C[Span: tool call: tickets_search, 420 ms, 20 rows]
+    R --> D[Span: model call 2: 7,900 in / 540 out tokens, 3.4 s]
+    R --> E[Span: guardrail check: passed]
+    D --> F[Event: stop_reason end_turn]`}
+/>
+
+<Problem>
+A support bot's answers got worse last Tuesday. Nobody knows why. The prompt was edited, the embedding model was upgraded, a new tool was added and the model provider shipped an update, all in the same week. The logs show "200 OK" for every request. Without traces that record versions, retrieved documents and tool calls per run, there's no way to tell which change did it.
+</Problem>
+
+## What to capture for every run
+
+| Category | Fields |
+|---|---|
+| **Identity** | Run ID, user or tenant (pseudonymised), feature, session |
+| **Versions** | Model ID, prompt version, tool set version, retrieval index version |
+| **Inputs and outputs** | Prompt and response (or redacted / sampled versions), retrieved document IDs and scores, tool names and arguments |
+| **Usage** | Input, output and cached tokens; cost |
+| **Timing** | Total latency, time to first token, per-step durations |
+| **Outcome** | Stop reason, errors and retries, guardrail results, user feedback (thumbs, edits, escalations) |
+
+Recording full prompts and responses is very useful for debugging and also a **privacy risk**: they can contain personal data. Decide deliberately: redact, sample, restrict access and set retention.
+
+## Use the standard: OpenTelemetry GenAI conventions
+
+OpenTelemetry defines **semantic conventions for generative AI**: standard span names and attributes such as `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` and cache token counts, plus spans for tool execution and agent steps. Using them means your traces work in any backend (Grafana Tempo, Jaeger, Datadog, Azure Monitor, LLM-specific tools) and line up with traces from the rest of your system. The conventions are still marked as in development, so expect attribute names to change; pin the version you emit. MCP also reserves fields for passing trace context between hosts and servers.
+
+## Dashboards that matter
+
+1. **Cost**: per feature, per tenant, per model, per day; cost per successful task.
+2. **Latency**: time to first token and total time, p50 and p95, per step.
+3. **Reliability**: error rates by type (rate limits, overloads, timeouts, tool failures), retries, fallbacks taken.
+4. **Quality**: user feedback rate, escalation-to-human rate, online eval scores on sampled traffic, guardrail trigger rates.
+5. **Agent behavior**: steps per task, tool calls per task, tasks hitting step or cost limits.
+
+## Online evaluation
+
+Offline evals run before release (see [Evals](/tracks/ai-native/evals)). Online, you keep checking live traffic:
+
+- Run **automated graders** on a sample of production traces (groundedness, format, policy).
+- Route **flagged and low-score traces** to human review.
+- Turn every confirmed failure into a new **offline eval case**, so it can't silently return.
+
+<StepThrough
+  caption="From a user complaint to a permanent fix, using traces."
+  code={`flowchart LR
+    U[User reports a wrong answer] --> T[Find the trace by run ID]
+    T --> D{Where did it go wrong?}
+    D -->|Wrong documents retrieved| RF[Fix retrieval]
+    D -->|Right documents, wrong answer| PF[Fix prompt or model]
+    D -->|Tool error swallowed| TF[Fix tool handling]
+    RF --> E[Add the case to the eval set]
+    PF --> E
+    TF --> E`}
+  steps={[
+    { title: "Start from the report", body: "Show the run ID in your UI or logs so support can pass it on. Without it you're searching by timestamp and guesswork.", highlight: ["U", "T"] },
+    { title: "Read the trace", body: "Look at what was retrieved, which tools ran with which arguments, and what the model actually saw. Most bugs are visible in one minute here.", highlight: ["D"] },
+    { title: "Fix the right layer", body: "Retrieval, prompt, tool or model: the trace tells you which, so you don't change the prompt to fix a retrieval bug.", highlight: ["RF", "PF", "TF"] },
+    { title: "Make it permanent", body: "Add the input and the expected behavior to the eval set. The next change that reintroduces the bug fails before release.", highlight: ["E"] },
+  ]}
+/>
+
+<MentalModel>
+An LLM trace is the **flight recorder** for each answer. When something goes wrong, you don't argue about what probably happened; you replay the recording: what the crew saw (context), what they did (tool calls), what the instruments said (tokens, latency), and which version of the checklist they followed (prompt version).
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="Quality regression with no clear cause"
+  symptom="Feedback scores drop after a busy week of changes; logs show only status codes."
+  cause="Traces don't record prompt, model, tool or index versions, so changes can't be correlated with quality."
+  fix="Add version attributes to every run span; compare quality metrics by version."
+  prevent="Treat prompts, tool sets and indexes as versioned artifacts, deployed like code."
+/>
+
+<ErrorCase
+  error="Sensitive data in the tracing backend"
+  symptom="Customer personal data appears in a third-party observability tool."
+  cause="Full prompts and responses logged by default with no redaction or access control."
+  fix="Redact or hash personal data before export; restrict access; set short retention for content fields."
+  prevent="Classify which trace fields may contain personal data and review them in security sign-off."
+/>
+
+<WhatHappens
+  question="What happens if you only track average latency for a streaming chat feature?"
+  answer="You miss what users feel: time to first token, and the slow tail. A feature can have a fine average while 5% of users wait 20 seconds. Track time to first token and p95 or p99 per step."
+/>
+
+<WhatHappens
+  question="What happens if you don't record which documents were retrieved for each answer?"
+  answer="When an answer is wrong, you can't tell whether retrieval failed or the model misused good documents, so you'll often fix the wrong layer. Log document IDs and scores per run."
+/>
+
+<Quiz
+  question="A user says the assistant gave a wrong answer yesterday. What makes this quick to debug?"
+  options={["Server CPU graphs", "A trace for that run with the prompt version, retrieved documents, tool calls and model output", "The total monthly token count", "The model's public benchmark scores"]}
+  answer={1}
+  explanation="The per-run trace shows what the model saw and did. Aggregates and benchmarks can't explain a single bad answer."
+/>
+
+<Quiz
+  question="Why use the OpenTelemetry GenAI semantic conventions rather than your own attribute names?"
+  options={["They make models more accurate", "Standard names let any tracing backend and tool understand your data, and line it up with the rest of your system's traces", "They're required by every model provider", "They encrypt prompts automatically"]}
+  answer={1}
+  explanation="Shared conventions avoid lock-in to one vendor's format and let AI spans sit naturally inside your existing distributed traces."
+/>
+
+<SeniorLens>
+Seniors design observability before launch. They can list what each run records, how personal data in traces is handled, which dashboards leadership sees (cost, quality, reliability), and how a complaint becomes an eval case. In interviews, the phrase "LLM failures are silent, so we trace versions, retrieval and tool calls per run and grade a sample online" covers the essentials.
+</SeniorLens>
+
+<KeyTakeaways>
+- LLM features fail quietly; trace every step of every run
+- Record versions (model, prompt, tools, index), retrieval results, tool calls, tokens, cost and outcome
+- Use OpenTelemetry GenAI conventions so traces work anywhere
+- Grade a sample of live traffic and turn confirmed failures into eval cases
+- Prompts and responses may hold personal data: redact, restrict and expire
+</KeyTakeaways>
+
+<GoDeeper>
+- **[OpenTelemetry: semantic conventions for generative AI](https://opentelemetry.io/docs/specs/semconv/gen-ai/)**: spans, attributes, metrics and agent conventions.
+- **[OpenTelemetry: MCP semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/mcp/)**: tracing across MCP hosts and servers.
+- **[Anthropic: How we built our multi-agent research system](https://www.anthropic.com/engineering/built-multi-agent-research-system)**: why tracing agent decisions is essential for debugging.
+</GoDeeper>

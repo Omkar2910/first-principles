@@ -1,0 +1,201 @@
+---
+section: Production
+title: LLM Apps in Java
+description: Building AI features in Spring Boot with Spring AI and LangChain4j: ChatClient, structured output to records, tool calling, RAG with pgvector, streaming over SSE, and testing.
+minutes: 15
+level: mid
+---
+
+<ConceptFirst>
+You don't need Python to build serious AI features. In a Spring Boot service, **Spring AI** gives you a `ChatClient` that talks to any major model provider, turns replies into Java records, calls your methods as tools, adds RAG and memory through **advisors**, and streams responses. **LangChain4j** is the main alternative, built around declarative "AI services" interfaces. Either way, the AI call becomes one more dependency in your service, with the same production concerns as any other: timeouts, retries, configuration, metrics and tests.
+</ConceptFirst>
+
+<Diagram
+  caption="A Spring AI request: advisors wrap the model call, like filters around a controller."
+  code={`flowchart LR
+    C[Controller] --> CC[ChatClient]
+    CC --> MEM[Memory advisor: adds history]
+    MEM --> RAG[RAG advisor: retrieves from pgvector]
+    RAG --> TOOL[Tool-calling advisor: runs your @Tool methods]
+    TOOL --> M[ChatModel: Anthropic, OpenAI, Azure, Bedrock...]
+    M --> TOOL
+    TOOL --> CC
+    CC --> R[Record or Flux of text]`}
+/>
+
+<Problem>
+A Java team prototypes an AI feature by calling a provider's REST API with `RestTemplate` and parsing JSON by hand. It works, then grows: retries, streaming, a second provider for fallback, tool calls, a vector store, conversation memory. Each is custom code. A framework gives you these as tested building blocks, so you write the business logic and not the plumbing.
+</Problem>
+
+## Spring AI: the ChatClient
+
+Add a model starter (for example the Anthropic one) and configure the key and model in `application.yml`. Then:
+
+```java
+@RestController
+class SupportController {
+
+    private final ChatClient chat;
+
+    SupportController(ChatClient.Builder builder) {
+        this.chat = builder
+            .defaultSystem("You are a support assistant for Acme. Answer only from the provided context.")
+            .build();
+    }
+
+    @GetMapping("/ask")
+    String ask(@RequestParam String q) {
+        return chat.prompt().user(q).call().content();
+    }
+}
+```
+
+`ChatClient` is the main, high-level API in Spring AI 2.x; `ChatModel` is the lower-level building block underneath. Because the provider is configuration, switching or adding providers doesn't change this code.
+
+## Structured output into records
+
+```java
+record TicketTriage(String category, Priority priority, String summary, List<String> missingInfo) {}
+
+TicketTriage triage = chat.prompt()
+    .user(u -> u.text("Triage this ticket: {ticket}").param("ticket", ticketText))
+    .call()
+    .entity(TicketTriage.class);
+```
+
+Spring AI derives a JSON schema from the record, asks the model for matching output, and maps the reply. Where the provider supports native structured outputs, use them for stricter guarantees. Still validate the result (Bean Validation on the record works) before acting on it.
+
+## Tool calling
+
+Annotate methods the model may call:
+
+```java
+class OrderTools {
+    @Tool(description = "Get status, items and delivery estimate for an order ID like ORD-123456")
+    OrderStatus getOrderStatus(String orderId) {
+        return orders.statusFor(orderId, currentUser());   // enforce the caller's permissions
+    }
+}
+
+String answer = chat.prompt().user(q).tools(new OrderTools()).call().content();
+```
+
+In Spring AI 2.x the tool-call round trip (model asks, your method runs, the result goes back, the model continues) is handled by a tool-calling advisor in the `ChatClient`, so it composes with other advisors. Everything from [Designing tools](/tracks/ai-native/designing-tools) applies: clear descriptions, limited output, idempotent writes, user-scoped permissions.
+
+## RAG with pgvector
+
+Spring AI's `VectorStore` abstraction has a PostgreSQL `pgvector` implementation, so documents and embeddings can live in the database you already run. Ingest with a document reader, a splitter and an embedding model; then add a retrieval advisor so relevant chunks are fetched and added to the prompt automatically. Use metadata filters for permissions (tenant, department) so a user only ever retrieves what they may see.
+
+## Streaming to the browser
+
+```java
+@GetMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+Flux<String> stream(@RequestParam String q) {
+    return chat.prompt().user(q).stream().content();
+}
+```
+
+The Angular client reads Server-Sent Events and appends text as it arrives. Streaming improves perceived latency a lot; remember proxies and load balancers must not buffer the response, and set timeouts long enough for the full answer.
+
+## LangChain4j in one look
+
+```java
+interface Assistant {
+    @SystemMessage("You are a support assistant. Answer only from the provided context.")
+    String chat(@UserMessage String question);
+}
+
+Assistant assistant = AiServices.builder(Assistant.class)
+    .chatModel(model)
+    .tools(new OrderTools())
+    .build();
+```
+
+You declare an interface; the library implements it, including memory, tools and RAG. It also has Spring Boot and Quarkus integrations. Pick one framework per codebase; both are mature.
+
+<MentalModel>
+Spring AI is to model providers what **Spring Data is to databases**: one programming model, many back ends, and the cross-cutting concerns (here memory, retrieval, tool calls) added declaratively, the way you'd add transactions or caching. LangChain4j's AI services feel like **Spring Data repositories**: declare an interface, get an implementation.
+</MentalModel>
+
+## Production concerns
+
+- **Timeouts and retries**: model calls take seconds. Set HTTP client timeouts, retry rate-limit and overload errors with backoff and jitter, and don't retry forever.
+- **Don't block request threads for long calls**: use streaming, async processing, or virtual threads (Java 21) so slow model calls don't exhaust a thread pool.
+- **Fallbacks**: a circuit breaker (Resilience4j) around the model client, with a fallback model or a graceful "try again" message.
+- **Observability**: Spring AI emits Micrometer observations for model calls, including token usage; export them with your existing tracing (see [Observability](/tracks/ai-native/observability-for-llm-apps)).
+- **Secrets**: API keys from a vault (Azure Key Vault, AWS Secrets Manager), never in `application.yml` in git.
+
+## Testing
+
+- **Unit tests**: mock the `ChatModel` or `ChatClient` and test your logic, parsing and tool methods deterministically.
+- **Contract tests for prompts**: snapshot the rendered prompt to catch accidental changes.
+- **Evals**: a small dataset of real inputs run against the real model in CI or nightly, graded by code and an LLM judge (Spring AI ships evaluator helpers).
+- **Testcontainers**: run PostgreSQL with pgvector for retrieval tests.
+
+## In production
+
+<ErrorCase
+  error="Thread pool exhaustion under AI load"
+  symptom="The whole service slows down or times out when AI traffic rises, including non-AI endpoints."
+  cause="Blocking model calls of 5–20 seconds hold servlet threads; the pool runs out."
+  fix="Stream responses, move long calls to async jobs, use virtual threads, and set timeouts."
+  prevent="Load-test with realistic model latencies, not mocked instant responses."
+/>
+
+<ErrorCase
+  error="Streaming arrives all at once"
+  symptom="The UI shows nothing for several seconds, then the whole answer."
+  cause="A proxy, gateway or compression filter buffers the SSE response."
+  fix="Disable buffering for the streaming route (for example `X-Accel-Buffering: no` on NGINX) and exclude it from response compression."
+  prevent="Test streaming through the real ingress, not just locally."
+/>
+
+<ErrorCase
+  error="Structured output fails to map"
+  symptom="Occasional exceptions converting the reply to a record."
+  cause="Reply truncated by max tokens, or the model returned extra prose; no native structured output."
+  fix="Raise max tokens, use native structured outputs where supported, validate and retry once on failure."
+  prevent="Monitor mapping failure rate and stop reasons."
+/>
+
+<WhatHappens
+  question="What happens if a @Tool method looks up orders with a repository call that doesn't check the current user?"
+  answer="Any user can ask the assistant about any order ID and get the details. The model can't enforce permissions; your tool method must, using the authenticated user from the security context."
+/>
+
+<WhatHappens
+  question="What happens if you call the model inside a @Transactional service method?"
+  answer="The database transaction (and its connection) stays open for the whole 10-second model call, holding locks and draining the connection pool. Do the model call outside the transaction, then open a short transaction to save the result."
+/>
+
+<Quiz
+  question="In Spring AI, what's the usual way to get a model's answer as a typed Java object?"
+  options={["Parse the string with regular expressions", "Use .entity(MyRecord.class) on the ChatClient call", "Ask the model to return Java code", "Store the reply in a Map and cast it"]}
+  answer={1}
+  explanation="entity() derives a schema from the record, instructs the model, and maps the result. You should still validate the object before acting on it."
+/>
+
+<Quiz
+  question="Why do long model calls need special care in a servlet-based Spring MVC service?"
+  options={["They use too much CPU", "They hold request threads for seconds, so under load the thread pool runs out and unrelated endpoints slow down", "Spring can't make HTTP calls", "They break JSON serialization"]}
+  answer={1}
+  explanation="Thread-per-request servers have a fixed pool. Seconds-long blocking calls exhaust it. Streaming, async jobs or virtual threads avoid that."
+/>
+
+<SeniorLens>
+For a Java shop moving into AI, the senior skill is applying everything you already know about production services to model calls: timeouts, retries with backoff, circuit breakers, thread and connection management, secrets, metrics and tests. In interviews, showing a Spring AI or LangChain4j design that respects user permissions in tools, keeps model calls out of transactions, streams to the UI and is observable with Micrometer is exactly what an "AI engineer in a Java team" role looks for.
+</SeniorLens>
+
+<KeyTakeaways>
+- Spring AI's ChatClient: one API for many providers, with advisors for memory, RAG and tool calls
+- .entity() maps replies to records; still validate before acting
+- @Tool methods must enforce the user's permissions
+- Treat model calls like slow, flaky dependencies: timeouts, retries, circuit breakers, no blocking pools, no open transactions
+- LangChain4j is the main alternative, built on declarative AI service interfaces
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Spring AI reference](https://docs.spring.io/spring-ai/reference/)**: ChatClient, advisors, structured output, tools, vector stores and observability.
+- **[Spring AI 2.0 GA announcement](https://spring.io/blog/2026/06/12/spring-ai-2-0-0-GA-available-now/)**: what changed in 2.x, including tool calling as an advisor.
+- **[LangChain4j documentation](https://docs.langchain4j.dev/)**: AI services, tools, RAG and Spring Boot integration.
+</GoDeeper>

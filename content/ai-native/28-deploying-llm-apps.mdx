@@ -1,0 +1,162 @@
+---
+section: Production
+title: Deploying LLM Apps
+description: Direct APIs vs cloud platforms, AI gateways, rate limits, retries and fallbacks, secrets and keys, data residency, and a production readiness checklist.
+minutes: 13
+level: senior
+---
+
+<ConceptFirst>
+Shipping an AI feature to production is mostly the same as shipping any service that depends on a remote, rate-limited, sometimes slow third-party API. The extra decisions are **where you get the model from** (the provider's own API or a cloud platform you already use), whether to put an **AI gateway** in front of all model traffic, and how to stay up when the model is rate-limited, overloaded or down. Add data residency and cost controls, and you have the deployment story.
+</ConceptFirst>
+
+<Diagram
+  caption="A common enterprise shape: every service reaches models through one gateway."
+  code={`flowchart LR
+    S1[Support service] --> GW[AI gateway: auth, quotas, routing, logging, caching]
+    S2[Reports service] --> GW
+    S3[Internal agents] --> GW
+    GW -->|primary| P1[Model via provider API]
+    GW -->|same model, other region or platform| P2[Model via cloud platform]
+    GW -->|cheaper fallback| P3[Smaller model]
+    GW --> OBS[(Usage, cost and audit logs)]`}
+/>
+
+<Problem>
+Twelve teams each call model APIs directly with their own keys. Nobody knows total spend until the invoice arrives. One team's batch job hits the organisation's rate limit and every other team's feature starts failing. A key leaks in a public repository. Data from one product goes to a region it shouldn't. Each problem has a fix; together they're the reason organisations centralise model access.
+</Problem>
+
+## Where to get the model
+
+| Option | Pros | Cons |
+|---|---|---|
+| **Provider's own API** (for example Anthropic's) | New models and features first; simplest docs | Another vendor contract and network path to approve |
+| **Cloud platform** (Amazon Bedrock, Google Cloud Vertex AI, Microsoft Foundry) | Uses your existing cloud contract, identity, networking and region controls | Some features and models may arrive later; platform-specific APIs and quotas |
+
+Claude models, for example, are offered both directly and on the major cloud platforms. An Azure-first organisation might prefer the Azure route for identity and network integration, while checking that the features it needs are available there. Keep your code behind an abstraction (a framework like Spring AI, or your gateway) so switching is configuration, not a rewrite.
+
+## The AI gateway
+
+A gateway is a reverse proxy dedicated to model traffic. Typical jobs:
+
+- **Authentication**: services authenticate to the gateway; only the gateway holds provider keys.
+- **Quotas and budgets** per team, feature or tenant, so one job can't starve the rest.
+- **Routing and fallback**: send to the primary model, fail over to another region, platform or model.
+- **Logging and cost attribution**: every call tagged with team and feature.
+- **Policy**: block disallowed models, enforce data rules, run guardrails centrally.
+- **Caching**: return identical answers for identical requests where that's safe.
+
+You can build one on an API gateway you already run (Azure API Management, Kong, Envoy) or use a dedicated product. The cost is one more hop and one more critical component to operate.
+
+## Rate limits, overloads and retries
+
+Providers limit requests and tokens per minute, and occasionally return "overloaded" errors at peak.
+
+- **Retry** only retryable errors (rate limited, overloaded, timeouts, 5xx) with **exponential backoff and jitter**, and respect any retry-after information.
+- **Cap retries** and total time; a user is better served by a quick fallback than a 60-second wait.
+- **Separate traffic classes**: interactive requests get priority; bulk jobs use batch APIs or run off-peak with their own quota.
+- **Smooth bursts** with a queue for background work.
+
+<StepThrough
+  caption="What happens when the primary model call fails."
+  code={`flowchart LR
+    REQ[Request] --> P[Call primary model]
+    P -->|200| OK[Return answer]
+    P -->|429 or overloaded| RT{Retries left?}
+    RT -->|Yes: backoff with jitter| P
+    RT -->|No| FB[Call fallback route]
+    FB -->|200| OK2[Return answer, tagged as fallback]
+    FB -->|Fails| DEG[Graceful degradation message]`}
+  steps={[
+    { title: "Try the primary", body: "Most requests succeed first time. Log tokens, latency and the route taken.", highlight: ["REQ", "P", "OK"] },
+    { title: "Retry carefully", body: "On a retryable error, wait with exponential backoff plus random jitter so thousands of clients don't retry in lockstep. Keep the retry count small.", highlight: ["RT", "P"] },
+    { title: "Fall back", body: "After retries, switch route: another region, another platform hosting the same model, or a smaller model. Fallbacks must be tested regularly, not just configured.", highlight: ["FB", "OK2"] },
+    { title: "Degrade gracefully", body: "If everything fails, tell the user clearly and offer an alternative (a human, a retry later). Never show a raw stack trace or hang.", highlight: ["DEG"] },
+  ]}
+/>
+
+## Secrets and keys
+
+- Keys live in a **secret manager** (Azure Key Vault, AWS Secrets Manager), injected at runtime; never in code, config files in git, or container images.
+- Prefer **workload identity** (managed identities, IAM roles) over static keys where the platform supports it.
+- **Rotate** keys and scan repositories for leaks.
+
+## Data residency and contracts
+
+Know, for each feature: which region processes the data, whether the provider retains prompts and for how long, whether data is used for training, and which contract terms apply. In finance and other regulated industries, these answers decide which deployment option is allowed. Settle them with legal and security before launch (see [Guardrails and governance](/tracks/ai-native/guardrails-and-governance)).
+
+## Production readiness checklist
+
+- [ ] Evals pass for the release candidate's prompt, model and tool versions
+- [ ] Timeouts, retries with backoff and jitter, and a tested fallback
+- [ ] Quotas and budget alerts per feature
+- [ ] Tracing with versions, tokens, cost and outcomes
+- [ ] Guardrails on inputs and outputs; permissions enforced in tools
+- [ ] Secrets in a vault; no keys in code or images
+- [ ] Data residency and retention confirmed
+- [ ] Runbook: what to do when the provider is down, costs spike or quality drops
+- [ ] Rollback plan for prompt and model changes (versioned, switchable by config)
+
+<MentalModel>
+Treat the model like **electricity from the grid** in a hospital. You use the grid every day (the primary API), you have a backup generator that's tested monthly (fallback), you meter every department's usage (gateway and budgets), you never let one department's equipment trip the whole building's breaker (quotas), and you keep the master switches locked (keys in a vault).
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="One team's batch job takes down everyone's AI features"
+  symptom="Interactive features across teams return rate-limit errors at the same time."
+  cause="All traffic shares one organisation-level quota with no per-team limits or priority."
+  fix="Route traffic through a gateway with per-team quotas; move batch work to batch APIs or off-peak with its own budget."
+  prevent="Classify traffic as interactive or bulk at design time."
+/>
+
+<ErrorCase
+  error="Retry storm during a provider incident"
+  symptom="Error rates and latency get worse after the provider starts recovering; the bill spikes."
+  cause="Clients retry immediately and indefinitely, multiplying load."
+  fix="Exponential backoff with jitter, retry caps, and a circuit breaker that opens and switches to the fallback."
+  prevent="Chaos-test the AI dependency: inject 429s and timeouts in staging."
+/>
+
+<WhatHappens
+  question="What happens if the fallback model was configured a year ago and never called since?"
+  answer="When the primary fails, you discover the fallback's model ID was retired, its key expired, or its prompts behave differently. Send a small share of real traffic to the fallback continuously, or test it on a schedule, and run evals on it."
+/>
+
+<WhatHappens
+  question="What happens if every microservice holds its own provider API key?"
+  answer="Keys spread across many configs and pipelines, raising leak risk; spend can't be attributed or capped centrally; rotating a key means touching every service. A gateway or central secret with workload identity fixes all three."
+/>
+
+<Quiz
+  question="Which retry policy is right for 'rate limited' and 'overloaded' errors from a model API?"
+  options={["Retry immediately until it works", "Never retry", "Exponential backoff with jitter, a small cap on attempts, then a fallback route", "Retry every second forever"]}
+  answer={2}
+  explanation="Backoff with jitter avoids synchronised retry storms, the cap keeps latency bounded for users, and a fallback keeps the feature working when the primary stays unavailable."
+/>
+
+<Quiz
+  question="What's the main reason organisations put an AI gateway in front of model providers?"
+  options={["To make models smarter", "Central control: keys, quotas, routing and fallback, logging and cost attribution, and policy for all teams", "Gateways are required by the model API", "To avoid writing prompts"]}
+  answer={1}
+  explanation="With many teams and features, central control of access, spend, reliability and policy is far easier than enforcing it in every service."
+/>
+
+<SeniorLens>
+At the architect level, deployment questions are about **control and resilience at organisation scale**: direct versus cloud-platform access and why, a gateway for keys, quotas, routing and audit, separate traffic classes, tested fallbacks, workload identity, and data residency. A crisp production readiness checklist, and the habit of chaos-testing the model dependency, show you've run these systems rather than just built them.
+</SeniorLens>
+
+<KeyTakeaways>
+- Choose between the provider's API and a cloud platform on features, contracts, identity and residency
+- An AI gateway centralises keys, quotas, routing, fallbacks, logging and policy
+- Retry only retryable errors, with backoff, jitter and a cap; test fallbacks regularly
+- Keys in a vault or replaced by workload identity; never in code
+- Ship with a readiness checklist and a runbook for provider outages and cost spikes
+</KeyTakeaways>
+
+<GoDeeper>
+- **[Anthropic: errors](https://platform.claude.com/docs/en/api/errors)** and **[rate limits](https://platform.claude.com/docs/en/api/rate-limits)**: which errors to retry and how limits work.
+- **[AWS Architecture Blog: exponential backoff and jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/)**: why jitter matters.
+- **[Azure API Management: AI gateway capabilities](https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities)**: token limits, load balancing and logging for model traffic.
+</GoDeeper>

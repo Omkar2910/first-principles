@@ -1,0 +1,139 @@
+---
+section: Production
+title: Guardrails and Governance
+description: Input and output checks, PII handling, policy enforcement, audit, responsible AI, model and vendor risk, and the frameworks regulators expect.
+minutes: 14
+level: senior
+---
+
+<ConceptFirst>
+**Guardrails** are the checks around a model that stop bad inputs going in and bad outputs going out: personal data, unsafe content, off-topic requests, answers that break policy. **Governance** is the organisational layer above: who may build what with AI, which data may go to which models, how risk is assessed and who signs off, and how you prove all of that later. In regulated industries like finance, governance often decides whether an AI feature ships at all.
+</ConceptFirst>
+
+<Diagram
+  caption="Guardrails wrap the model on both sides; governance wraps the whole system."
+  code={`flowchart LR
+    subgraph Governance[Governance: policies, risk assessment, approvals, audit]
+      IN[User input] --> IG[Input guardrails: PII, injection, topic, size]
+      IG --> APP[App logic and model call]
+      APP --> OG[Output guardrails: PII, policy, groundedness, format]
+      OG --> OUT[Response]
+      APP --> LOG[(Audit log)]
+    end`}
+/>
+
+<Problem>
+A bank's internal assistant summarises customer complaints. One day it includes a customer's full account number and phone number in a summary emailed to a wide distribution list. The model did what it was asked: summarise. Nobody had defined that personal data must never leave in summaries, nobody checked outputs, and nobody had assessed the feature's data flows before launch. That's not a model failure; it's missing guardrails and governance.
+</Problem>
+
+## Input guardrails
+
+- **PII detection and redaction** before data reaches the model, when the model doesn't need it (replace account numbers with tokens, restore them after if needed).
+- **Prompt injection screening** for inputs from untrusted sources, as one layer among several (see [LLM security](/tracks/ai-native/llm-security)).
+- **Topic and intent checks**: keep a support bot on support.
+- **Size and rate limits** to stop abuse and runaway cost.
+
+## Output guardrails
+
+- **PII and secret scanning** on responses, especially anything leaving the system (emails, tickets, exports).
+- **Policy checks**: no financial advice, no promises of refunds above a limit, required disclaimers present.
+- **Groundedness checks**: does every claim trace to a retrieved source? Flag or block unsupported answers in high-stakes flows.
+- **Format validation**: schema checks for structured outputs before your code uses them.
+- **Treat output as untrusted input** to the next system: escape it before rendering as HTML, never execute it as SQL or shell without strict controls.
+
+Guardrails can be rules (regex, allow-lists), classifiers, or a second model acting as a judge. Faster, deterministic checks go first; model-based checks where meaning matters. Each adds latency and cost, and each has false positives that annoy users, so measure them.
+
+## What governance covers
+
+| Area | Questions it answers |
+|---|---|
+| **Use-case approval** | Is this use of AI allowed? What's its risk tier? Who owns it? |
+| **Data** | Which data classes may go to which models and vendors? Is data used for training? Where is it processed and stored? |
+| **Model and vendor risk** | Which models are approved? What are the contracts, retention and residency terms? What's the fallback if a vendor changes or fails? |
+| **Human oversight** | Which decisions need a person? (See [Human in the loop](/tracks/ai-native/human-in-the-loop).) |
+| **Testing and monitoring** | What evals must pass before launch? What's monitored after? |
+| **Transparency** | Do users know they're dealing with AI? Can decisions be explained? |
+| **Audit** | Can you reconstruct who did what, with which model and prompt version, months later? |
+
+## Frameworks you'll hear about
+
+- **NIST AI Risk Management Framework**: four functions (Govern, Map, Measure, Manage), plus a profile for generative AI.
+- **ISO/IEC 42001**: a certifiable AI management system standard, in the style of ISO 27001.
+- **EU AI Act**: risk-based obligations for AI systems used in the EU, phasing in over several years; some uses (such as credit scoring of individuals) are classed as high-risk.
+- **OWASP Top 10 for LLM Applications**: the practical security risk list engineers use.
+- **Data protection law**: GDPR in Europe, India's Digital Personal Data Protection Act, and sector rules from financial regulators, which apply to AI just as they do to any processing of personal data.
+
+You don't need to be a lawyer. You do need to know these exist, design systems that can produce the evidence they ask for, and involve legal, risk and security early.
+
+<MentalModel>
+Guardrails are the **airport security checkpoints** on the way in and out. Governance is the **aviation authority**: it decides which airlines may fly, certifies the aircraft, sets the rules for crews, and keeps the records investigators need after an incident. A safe flight needs both.
+</MentalModel>
+
+## In production
+
+<ErrorCase
+  error="Personal data leaks through model output"
+  symptom="Account numbers, phone numbers or other customers' details appear in summaries, emails or logs."
+  cause="No output scanning; the model was given more personal data than the task needed."
+  fix="Minimise data sent to the model; redact before the call; scan and block outputs that contain personal data patterns."
+  prevent="Data-flow review before launch; tests with synthetic personal data that must never appear in output."
+/>
+
+<ErrorCase
+  error="Guardrail blocks legitimate requests"
+  symptom="Users complain that normal questions are refused; usage drops."
+  cause="An over-broad topic or safety filter with high false positives."
+  fix="Measure false positive rates on real traffic; tune thresholds; route borderline cases to a softer response rather than a hard block."
+  prevent="Include 'should be allowed' cases in the guardrail eval set, not just 'should be blocked'."
+/>
+
+<ErrorCase
+  error="Can't explain a past AI-assisted decision"
+  symptom="An auditor or customer asks why a decision was made; the team can't reconstruct the inputs or model version."
+  cause="No audit log of model, prompt version, retrieved sources and approver per decision."
+  fix="Log those fields for every consequential action, with retention that matches regulatory requirements."
+  prevent="Make the audit record part of the feature's definition of done."
+/>
+
+<WhatHappens
+  question="What happens if a team sends production customer data to a model vendor that the company hasn't approved?"
+  answer="Even if the feature works, it may breach contracts, data protection law or internal policy: the data may be retained, processed abroad or used in ways customers didn't agree to. Approved vendor lists and data classification rules exist to stop exactly this."
+/>
+
+<WhatHappens
+  question="What happens if the only guardrail is a sentence in the system prompt saying 'never reveal personal data'?"
+  answer="It reduces how often it happens, but it isn't a control: injection, ambiguity or plain mistakes will get past it. Enforce in code: minimise and redact inputs, scan outputs, and log."
+/>
+
+<Quiz
+  question="Which is the strongest protection against personal data appearing in a model-generated email?"
+  options={["A system prompt instruction not to include it", "Minimise and redact personal data before the call, and scan the output before sending", "Use a larger model", "Lower the temperature"]}
+  answer={1}
+  explanation="Layered controls in code (send less, check what comes out) work regardless of model behavior. A prompt instruction alone is guidance, not enforcement."
+/>
+
+<Quiz
+  question="What does an AI governance process add beyond technical guardrails?"
+  options={["Faster inference", "Decisions on which uses, data and vendors are allowed, risk assessment, oversight rules and audit evidence", "Better embeddings", "Automatic model fine-tuning"]}
+  answer={1}
+  explanation="Guardrails are runtime checks. Governance decides what may be built, with what data and vendors, under whose responsibility, and how it's proven later."
+/>
+
+<SeniorLens>
+In finance and other regulated domains, an AI architect is judged on governance as much as on architecture. Strong answers name input and output guardrails and their costs (latency, false positives), insist on data minimisation, describe vendor and data approval, human oversight for consequential decisions, and audit trails, and reference frameworks like the NIST AI RMF and the EU AI Act without overclaiming legal expertise. Saying "we'd involve risk, legal and security at design time, not at launch" signals maturity.
+</SeniorLens>
+
+<KeyTakeaways>
+- Guardrails check inputs and outputs: PII, injection, topic, policy, groundedness, format
+- Send the model only the data it needs; scan everything that leaves
+- Governance decides allowed uses, data, vendors, oversight and audit
+- Know the frameworks (NIST AI RMF, ISO/IEC 42001, EU AI Act, OWASP LLM Top 10) and design to produce their evidence
+- Prompt instructions are guidance; controls belong in code
+</KeyTakeaways>
+
+<GoDeeper>
+- **[NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework)** and its **[Generative AI profile](https://doi.org/10.6028/NIST.AI.600-1)**.
+- **[ISO/IEC 42001](https://www.iso.org/standard/81230.html)**: the AI management system standard.
+- **[EU AI Act overview](https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai)**: the European Commission's summary of the risk-based approach.
+- **[OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/)**: the practical risk list for engineers.
+</GoDeeper>
