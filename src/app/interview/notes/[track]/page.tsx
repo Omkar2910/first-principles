@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTrack, tracks } from "@/lib/tracks";
-import { getLessons, getTakeaways, getTradeoffs } from "@/lib/content";
+import { getErrorCases, getLessons, getScenarios, getTakeaways, getTradeoffs } from "@/lib/content";
 import { getInterviewQuestions } from "@/lib/interview";
 import { PrintButton } from "@/components/site/client";
 import { Eyebrow } from "@/components/ui";
@@ -59,6 +59,8 @@ export default async function NotesPage({ params }: PageProps<"/interview/notes/
         {lessons.map((l, i) => {
           const takeaways = getTakeaways(slug, l.slug);
           const tradeoffs = getTradeoffs(slug, l.slug);
+          const errors = getErrorCases(slug, l.slug);
+          const scenarios = getScenarios(slug, l.slug);
           return (
             <section key={l.slug} className="mb-7 break-inside-avoid">
               <h2 className="font-display flex items-baseline gap-2 text-lg font-bold">
@@ -93,6 +95,30 @@ export default async function NotesPage({ params }: PageProps<"/interview/notes/
                       ))}
                     </ul>
                   </div>
+                </div>
+              )}
+              {errors.length > 0 && (
+                <div className="mt-3 text-xs">
+                  <div className="mb-1 font-semibold text-rose-700 dark:text-rose-400">Errors to recognise</div>
+                  <ul className="space-y-1 text-ink-600 dark:text-ink-300">
+                    {errors.map((e) => (
+                      <li key={e.error}>
+                        <span className="font-mono font-medium text-ink-800 dark:text-ink-100">{e.error}</span>: {e.cause[0]}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {scenarios.length > 0 && (
+                <div className="mt-3 text-xs">
+                  <div className="mb-1 font-semibold text-brand-700 dark:text-brand-300">What happens if…</div>
+                  <ul className="space-y-1 text-ink-600 dark:text-ink-300">
+                    {scenarios.map((sc) => (
+                      <li key={sc.question}>
+                        <span className="font-medium text-ink-800 dark:text-ink-100">{sc.question}</span> {sc.answer[0]}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </section>

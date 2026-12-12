@@ -15,6 +15,7 @@ export type BankItem = {
   round: string;
   roundLabel: string;
   level: "junior" | "mid" | "senior" | "lead";
+  fastTrack: boolean;
   lessons: { href: string; title: string }[];
   answer: ReactNode;
 };
@@ -47,6 +48,8 @@ export function QuestionBank({
   const track = chosenTrack ?? (urlTrack && tracks.some((x) => x.slug === urlTrack) ? urlTrack : initialTrack);
   const [round, setRound] = useState("all");
   const [view, setView] = useState<View>("all");
+  const [fastOnly, setFastOnly] = useState(false);
+  const fastCount = items.filter((i) => i.fastTrack && (track === "all" || i.track === track)).length;
 
   const today = dayNumber();
   const dueCount = items.filter((i) => isDue(srs[i.id], today)).length;
@@ -58,9 +61,10 @@ export function QuestionBank({
         (i) =>
           (track === "all" || i.track === track) &&
           (round === "all" || i.round === round) &&
+          (!fastOnly || i.fastTrack) &&
           (view === "all" || (view === "due" ? isDue(srs[i.id], today) : !srs[i.id])),
       ),
-    [items, track, round, view, srs, today],
+    [items, track, round, view, srs, today, fastOnly],
   );
 
   return (
@@ -82,6 +86,12 @@ export function QuestionBank({
           </select>
         </label>
         <Segmented options={[{ value: "all", label: "Any round" }, ...rounds]} value={round} onChange={setRound} />
+        {fastCount > 0 && (
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-600 dark:text-ink-400">
+            <input type="checkbox" checked={fastOnly} onChange={(e) => setFastOnly(e.target.checked)} className="accent-brand-600" />
+            Fast track only ({fastCount})
+          </label>
+        )}
         <Segmented
           className="sm:ml-auto"
           options={[
@@ -142,6 +152,7 @@ function QuestionCard({ item }: { item: BankItem }) {
           <span className="mt-2 flex flex-wrap items-center gap-1.5">
             <Badge>{item.trackTitle}</Badge>
             <Badge tone="brand">{item.roundLabel}</Badge>
+            {item.fastTrack && <Badge>Fast track</Badge>}
             <LevelBadge level={item.level} />
             {status && <Badge tone={status === "Due" ? "amber" : "emerald"}>{status}</Badge>}
           </span>

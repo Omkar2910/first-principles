@@ -128,3 +128,19 @@ code[data-theme] span {
 .prose thead th {
   @apply text-xs font-semibold tracking-wide text-ink-500 uppercase dark:text-ink-400;
 }
+
+/* Diagrams (src/components/lesson/Diagram.tsx): StepThrough highlights some nodes and fades the rest. */
+.fp-diagram g.node {
+  transition: opacity 0.25s ease;
+}
+.fp-diagram g.node.fp-dim {
+  opacity: 0.28;
+}
+.fp-diagram g.node.fp-on :is(rect, polygon, circle, ellipse, path) {
+  stroke: var(--color-brand-500) !important;
+  stroke-width: 2.5px !important;
+  fill: var(--color-brand-50) !important;
+}
+.dark .fp-diagram g.node.fp-on :is(rect, polygon, circle, ellipse, path) {
+  fill: color-mix(in oklch, var(--color-brand-500) 22%, var(--color-ink-900)) !important;
+}

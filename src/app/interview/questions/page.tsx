@@ -19,6 +19,7 @@ export default async function QuestionsPage() {
       round: q.round,
       roundLabel: ROUNDS[q.round],
       level: q.level,
+      fastTrack: q.fastTrack,
       lessons: q.lessons.map((ref) => {
         const [t, s] = ref.split("/");
         const lesson = getLesson(t, s);
@@ -46,7 +47,9 @@ export default async function QuestionsPage() {
       <QuestionBank
         items={items}
         tracks={withQuestions.map((t) => ({ slug: t.slug, title: t.title }))}
-        rounds={Object.entries(ROUNDS).map(([value, label]) => ({ value, label }))}
+        rounds={Object.entries(ROUNDS)
+          .filter(([value]) => questions.some((q) => q.round === value))
+          .map(([value, label]) => ({ value, label }))}
       />
     </div>
   );

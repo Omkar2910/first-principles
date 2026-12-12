@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { HLD_PHASES, LLD_PHASES, drills, getDrill } from "@/lib/drills";
+import { KIND_LABEL, PHASES_BY_KIND, drills, getDrill } from "@/lib/drills";
 import { getLesson } from "@/lib/content";
 import { DrillRunner } from "@/components/site/DrillRunner";
 import { Badge, LevelBadge } from "@/components/ui";
@@ -45,12 +45,12 @@ export default async function DrillPage({ params }: PageProps<"/interview/drills
       </nav>
       <div className="mb-8">
         <div className="flex flex-wrap gap-1.5">
-          <Badge tone="brand">{drill.kind === "hld" ? "System design" : "Low-level design"}</Badge>
+          <Badge tone="brand">{KIND_LABEL[drill.kind]}</Badge>
           <LevelBadge level={drill.level} />
         </div>
         <h1 className="mt-3 text-4xl font-bold text-balance">{drill.title}</h1>
       </div>
-      <DrillRunner drill={drill} phases={drill.kind === "hld" ? HLD_PHASES : LLD_PHASES} lessonTitles={lessonTitles} />
+      <DrillRunner drill={drill} phases={PHASES_BY_KIND[drill.kind]} lessonTitles={lessonTitles} />
     </div>
   );
 }

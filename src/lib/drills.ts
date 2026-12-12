@@ -6,12 +6,16 @@
 export type Phase = { name: string; minutes: number; prompt: string };
 export type RubricItem = { text: string; lesson: string };
 
+export type DrillKind = "hld" | "lld" | "ai" | "debug";
+
 export type Drill = {
   id: string;
-  kind: "hld" | "lld";
+  kind: DrillKind;
   title: string;
   level: "mid" | "senior";
   prompt: string;
+  /** Debug drills only: the logs, stack trace or command output to diagnose. Shown as a code block. */
+  evidence?: string;
   /** What the interviewer would say if asked; revealed on demand. */
   clarifications: string[];
   lesson: string;
@@ -37,6 +41,38 @@ export const LLD_PHASES: Phase[] = [
   { name: "Concurrency & edge cases", minutes: 6, prompt: "What happens with two requests at once? Invalid input?" },
   { name: "Walkthrough & extensions", minutes: 4, prompt: "Trace one scenario; show how the design flexes." },
 ];
+
+/** AI system design: the HLD framework plus the parts LLM systems add (context, tools, evals, safety). */
+export const AI_PHASES: Phase[] = [
+  { name: "Clarify the task", minutes: 5, prompt: "Users, inputs, outputs, quality bar, what must never happen. Is an LLM even the right tool?" },
+  { name: "Estimate", minutes: 4, prompt: "Requests per day, tokens per request, latency budget, cost per request." },
+  { name: "Architecture", minutes: 12, prompt: "Workflow or agent? Components and the request path end to end." },
+  { name: "Context, retrieval & tools", minutes: 10, prompt: "What goes in the context window, where it comes from, which tools and with which permissions." },
+  { name: "Evals, safety & operations", minutes: 9, prompt: "How you measure quality, guard against injection and data leaks, observe and control cost." },
+  { name: "Trade-offs & scale", minutes: 5, prompt: "What you'd change at 10x traffic, a cheaper model, or a stricter regulator." },
+];
+
+/** Debugging: read the evidence, form hypotheses, confirm, then fix and prevent. 15 minutes. */
+export const DEBUG_PHASES: Phase[] = [
+  { name: "Read the evidence", minutes: 3, prompt: "What exactly failed, where, and since when? Quote the line that matters." },
+  { name: "Hypotheses", minutes: 4, prompt: "List two or three possible causes, most likely first." },
+  { name: "Confirm", minutes: 3, prompt: "What would you check or run to prove which one it is?" },
+  { name: "Fix & prevent", minutes: 5, prompt: "The fix now, and the change that stops it happening again." },
+];
+
+export const PHASES_BY_KIND: Record<DrillKind, Phase[]> = {
+  hld: HLD_PHASES,
+  lld: LLD_PHASES,
+  ai: AI_PHASES,
+  debug: DEBUG_PHASES,
+};
+
+export const KIND_LABEL: Record<DrillKind, string> = {
+  hld: "System design",
+  lld: "Low-level design",
+  ai: "AI system design",
+  debug: "Debugging",
+};
 
 const FRAMEWORK = "hld/design-framework";
 

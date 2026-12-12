@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ROUNDS, getAllInterviewQuestions } from "@/lib/interview";
 import { drills } from "@/lib/drills";
+import { getAllErrorCases } from "@/lib/content";
+import { tracks } from "@/lib/tracks";
 import { InterviewStats } from "@/components/site/InterviewClient";
 import { ButtonLink, Card, Eyebrow } from "@/components/ui";
 
@@ -59,16 +61,23 @@ export default function InterviewHub() {
     {
       href: "/interview/drills",
       eyebrow: `${drills.length} drills`,
-      title: "Design drills",
-      body: "A real prompt and a 45-minute clock that walks you through the framework, then an honest checklist that links to anything you missed.",
+      title: "Drills",
+      body: "System design, low-level design, AI system design and debugging: a real prompt, a clock that walks you through the steps, then an honest checklist that links to anything you missed.",
       cta: "Start a drill",
     },
     {
       href: "/interview/notes",
-      eyebrow: "12 tracks",
+      eyebrow: `${tracks.length} tracks`,
       title: "Revision notes",
-      body: "Each track's takeaways and trade-offs on one printable page. Generated from the lessons, so they always match.",
+      body: "Each track's takeaways, trade-offs, errors and scenarios on one printable page. Generated from the lessons, so they always match.",
       cta: "Open the notes",
+    },
+    {
+      href: "/interview/errors",
+      eyebrow: `${getAllErrorCases().length} errors`,
+      title: "Error catalog",
+      body: "Production failures from every lesson: the symptom, the cause, the fix and how to prevent it. Searchable.",
+      cta: "Browse errors",
     },
   ];
 
@@ -100,7 +109,7 @@ export default function InterviewHub() {
       </section>
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <section className="grid gap-4 pt-14 md:grid-cols-3">
+        <section className="grid gap-4 pt-14 md:grid-cols-2 lg:grid-cols-4">
           {tools.map((t) => (
             <Link key={t.href} href={t.href} className="group rounded-2xl">
               <Card interactive className="flex h-full flex-col p-6">

@@ -14,6 +14,7 @@ const ICONS = {
   senior: <path d="M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.2 6.3l4-.6L8 2z" />,
   takeaways: <path d="M3 8.5l3 3 7-7" />,
   deeper: <path d="M5 11l6-6M6 5h5v5" />,
+  idea: <path d="M6 13.5h4M6.5 11.5h3M8 2a4 4 0 0 0-2.4 7.2c.5.4.9 1 .9 1.6v.2h3v-.2c0-.6.4-1.2.9-1.6A4 4 0 0 0 8 2z" />,
 };
 
 /**
@@ -45,7 +46,21 @@ function Block({
   );
 }
 
-/** Opens a lesson: the pain that made this concept necessary. */
+/** Opens a lesson: the whole idea in plain words, before any detail or jargon. */
+export function ConceptFirst(props: BlockProps) {
+  return (
+    <Block
+      label="The idea in plain words"
+      icon="idea"
+      tone="border-brand-200 bg-brand-50/70 dark:border-brand-500/25 dark:bg-brand-500/[0.07]"
+      chip="bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
+      marker="[&_li]:marker:text-brand-500"
+      {...props}
+    />
+  );
+}
+
+/** The pain that made this concept necessary. */
 export function Problem(props: BlockProps) {
   return (
     <Block

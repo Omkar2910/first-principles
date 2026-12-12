@@ -6,6 +6,22 @@ level: mid
 reviewed: 2026-11-01
 ---
 
+<ConceptFirst>
+A cache is a small, fast copy of data you would otherwise fetch or compute again and again. The first request does the slow work and saves the answer; the next thousand requests reuse it. The whole craft is deciding **what** to keep, **where** to keep it, and **when** a saved answer is too old to trust.
+</ConceptFirst>
+
+<Diagram
+  kind="flowchart"
+  caption="Each layer answers if it can; only misses travel further right."
+  code={`flowchart LR
+    U([User]) --> B[Browser cache]
+    B -- miss --> C[CDN edge]
+    C -- miss --> A[App server]
+    A --> L[(In-process cache)]
+    A -- miss --> R[(Redis)]
+    R -- miss --> D[(Database)]`}
+/>
+
 <Problem>
 Your product page runs 6 database queries and takes 80 ms. It's viewed 50,000 times a minute, and the product data changes twice a day. You're doing the same expensive work 50,000 times to produce the same answer. **Caching** stores the result of expensive work so repeated requests are served from fast memory. It's the single most effective scaling tool, and the source of some of the most confusing bugs.
 </Problem>
@@ -46,6 +62,21 @@ Product getProduct(long id) {
 
 Simple, and only caches what's actually requested. The downsides: first request is slow, and data can be stale until TTL or invalidation.
 
+<StepThrough
+  caption="Cache-aside: the application owns the cache logic."
+  code={`flowchart LR
+    C([Client]) --> A[App]
+    A -->|1. GET product:42| R[(Redis)]
+    A -->|3. SELECT on miss| D[(Database)]
+    A -->|4. SET with TTL| R`}
+  steps={[
+    { title: "Request arrives", body: "The app needs product 42. It builds the cache key `product:42`.", highlight: ["C", "A"] },
+    { title: "Look in the cache first", body: "A Redis GET takes well under a millisecond. On a hit, the app returns right away and the database is never touched.", highlight: ["A", "R"] },
+    { title: "Miss: go to the database", body: "On a miss the app runs the real query. This request is slower than having no cache at all, because it paid for the cache lookup too.", highlight: ["A", "D"] },
+    { title: "Save the answer with a TTL", body: "The app writes the result back to Redis with an expiry, so the next requests hit. The TTL caps how stale the copy can get.", highlight: ["A", "R"] },
+  ]}
+/>
+
 **Read-through**: the cache library itself loads on miss (Caffeine `LoadingCache`, Spring `@Cacheable`). Same idea, less code.
 
 ## Write patterns
@@ -72,6 +103,34 @@ A cache is the **notepad next to your phone** with numbers you call often. Looki
 ✅ Read-heavy, rarely changing, expensive to compute: product details, user profiles, configuration, rendered fragments, results of slow aggregations.
 
 ❌ Rapidly changing data where staleness hurts (account balances, inventory at checkout), highly personalized data with low reuse, anything you need strongly consistent.
+
+## In production
+
+<ErrorCase
+  error="Users see old data after an update"
+  symptom="An admin changes a price; the product page shows the old price for minutes."
+  cause={["The write path updated the database but never deleted the cache key.", "Or two writers raced and the older value was written to the cache last."]}
+  fix="Delete the key after the database write commits (not before), and keep a TTL as the safety net."
+  prevent="Make invalidation part of the write path, in the same service that owns the data. Test it: update, then read."
+/>
+
+<ErrorCase
+  error="java.lang.OutOfMemoryError: Java heap space (from an in-process cache)"
+  symptom="Heap grows steadily for days, then the service crashes or spends all its time in garbage collection."
+  cause="An in-process cache (a static `HashMap`, or Caffeine without `maximumSize`) with no size bound. Every new key stays forever."
+  fix="Bound the cache by size or weight, add expiry, and take a heap dump to confirm what is holding memory."
+  prevent="Never use an unbounded map as a cache. Export hit rate and size as metrics."
+/>
+
+<WhatHappens
+  question="Redis goes down for 5 minutes. What happens to the database?"
+  answer="Every request that used to hit the cache now goes to the database. If the hit rate was 95%, database load jumps about 20x. If the database was sized for misses only, it falls over too. That is why a cache with a high hit rate is a critical dependency: plan timeouts, fallbacks, and enough database headroom or load shedding."
+/>
+
+<WhatHappens
+  question="You cache a product for 10 minutes and the price changes 1 minute later, with no invalidation. How long can users see the old price?"
+  answer="Up to 9 more minutes: the TTL is the worst-case staleness. Either invalidate on write, or pick a TTL you can live with for that data."
+/>
 
 <Quiz
   question="With cache-aside, on product update you choose between (a) updating the cached value and (b) deleting the cache key. Why is (b) usually safer?"

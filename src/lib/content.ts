@@ -224,3 +224,54 @@ export function getTradeoffs(track: string, slug: string): { good: string[]; bad
 export function getAllQuizzes(): QuizItem[] {
   return getAllLessons().flatMap((l) => getQuizzes(l.track, l.slug));
 }
+
+/* ---------- Error cases and scenarios (for /interview/errors and revision notes) ---------- */
+
+type Lines = string | string[];
+const toList = (v: unknown): string[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v.map(String) : [String(v)]);
+
+export type ErrorCaseItem = {
+  track: string;
+  slug: string;
+  lessonTitle: string;
+  error: string;
+  symptom: string[];
+  cause: string[];
+  fix: string[];
+  prevent: string[];
+};
+
+export function getErrorCases(track: string, slug: string): ErrorCaseItem[] {
+  const lesson = getLesson(track, slug);
+  if (!lesson) return [];
+  return [...lesson.body.matchAll(/<ErrorCase\b([\s\S]*?)\/>/g)].map((m) => {
+    const a = parseJsxAttributes(m[1]) as Record<string, Lines>;
+    return {
+      track,
+      slug,
+      lessonTitle: lesson.meta.title,
+      error: String(a.error),
+      symptom: toList(a.symptom),
+      cause: toList(a.cause),
+      fix: toList(a.fix),
+      prevent: toList(a.prevent),
+    };
+  });
+}
+
+/** Every error case in the course, in roadmap order. */
+export function getAllErrorCases(): ErrorCaseItem[] {
+  return getAllLessons().flatMap((l) => getErrorCases(l.track, l.slug));
+}
+
+export type ScenarioItem = { question: string; answer: string[] };
+
+/** The lesson's <WhatHappens> scenarios. */
+export function getScenarios(track: string, slug: string): ScenarioItem[] {
+  const lesson = getLesson(track, slug);
+  if (!lesson) return [];
+  return [...lesson.body.matchAll(/<WhatHappens\b([\s\S]*?)\/>/g)].map((m) => {
+    const a = parseJsxAttributes(m[1]);
+    return { question: String(a.question), answer: toList(a.answer) };
+  });
+}

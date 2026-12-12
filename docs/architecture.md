@@ -79,8 +79,9 @@ src/
 | `/guide` | Static | Renders `docs/user-guide.md` |
 | `/interview` | Static | Interview prep hub: tools, rounds by level, six-week plan |
 | `/interview/questions` | Static | Question bank; model answers compiled from `content/interview/*.md` at build time |
-| `/interview/drills/[id]` | SSG (one per drill) | Timed design drill with self-grading rubric (drills defined in `lib/drills.ts`) |
-| `/interview/notes/[track]` | SSG (one per track) | Printable revision notes generated from each lesson's takeaways and trade-offs |
+| `/interview/drills/[id]` | SSG (one per drill) | Timed drill (system design, LLD, AI system design or debugging) with a self-grading rubric (drills defined in `lib/drills.ts`) |
+| `/interview/notes/[track]` | SSG (one per track) | Printable revision notes generated from each lesson's takeaways, trade-offs, error cases and scenarios |
+| `/interview/errors` | Static | Searchable catalog of every `<ErrorCase>` in the lessons |
 
 Dynamic routes set `dynamicParams = false`, so any path not produced by `generateStaticParams` returns 404.
 
@@ -95,7 +96,12 @@ All content access lives in `src/lib/content.ts` and runs at **build time only**
    - `getHeadings(body)` returns the `##`/`###` headings outside code fences, slugged with `github-slugger`, for the outline.
    - `getTakeaways(track, slug)` returns the bullets inside `<KeyTakeaways>`, which become review cards.
    - `getQuizzes(track, slug)` parses every `<Quiz … />` element's JSX attributes into data for the Practice page and per-track accuracy. Attribute expressions are evaluated, which is safe only because the content is trusted.
+   - `getErrorCases(track, slug)` / `getAllErrorCases()` and `getScenarios(track, slug)` parse `<ErrorCase … />` and `<WhatHappens … />` the same way, for `/interview/errors` and the revision notes.
    - `getDoc(name)` returns a markdown file from `docs/`.
+
+### Diagrams
+
+`<Diagram>` and `<StepThrough>` (`src/components/lesson/`) are client components that render Mermaid in the browser. Mermaid is imported with a dynamic `import()`, so its code is split into separate chunks that load only on pages that have a diagram. Renders are queued one at a time because Mermaid's configuration is global. The theme is Mermaid's `base` theme with the site palette repeated as hex values (Mermaid doesn't parse `oklch`); a `MutationObserver` on the `<html>` class re-renders diagrams when the reader switches between light and dark mode. StepThrough highlights nodes by matching Mermaid's flowchart node ids (`…-flowchart-<id>-<n>`) and toggling `fp-on` / `fp-dim` classes styled in `globals.css`.
 
 The search index (title, description and track for every lesson) is built in the root layout and passed to the client `SearchBox`, so search is instant and needs no network.
 

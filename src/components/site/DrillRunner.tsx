@@ -56,6 +56,11 @@ export function DrillRunner({ drill, phases, lessonTitles }: { drill: Drill; pha
       <Card className="p-5 sm:p-6">
         <Eyebrow>The prompt</Eyebrow>
         <p className="font-display mt-2 text-xl leading-snug font-semibold text-balance">{drill.prompt}</p>
+        {drill.evidence && (
+          <pre className="mt-4 max-h-96 overflow-auto rounded-xl bg-ink-900 p-4 font-mono text-xs leading-relaxed text-ink-100 dark:bg-black/40">
+            <code>{drill.evidence.trim()}</code>
+          </pre>
+        )}
         <button onClick={() => setShowHints((s) => !s)} className="mt-4 text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">
           {showHints ? "Hide" : "Show"} what the interviewer says if you ask
         </button>
@@ -72,7 +77,10 @@ export function DrillRunner({ drill, phases, lessonTitles }: { drill: Drill; pha
         <Card className="p-5 sm:p-6">
           <h2 className="text-lg font-bold">How this works</h2>
           <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-ink-600 dark:text-ink-400">
-            <li>Start the {Math.round(total / 60)}-minute timer. Talk through your design out loud, as if an interviewer were listening.</li>
+            <li>
+              Start the {Math.round(total / 60)}-minute timer. Talk through your {drill.kind === "debug" ? "diagnosis" : "design"} out loud, as if an
+              interviewer were listening.
+            </li>
             <li>The timer walks you through each step and nudges you when it&apos;s time to move on.</li>
             <li>Sketch on paper or a whiteboard tool; type key decisions in the notes box (saved in this browser).</li>
             <li>When you finish, check off what you covered. Anything you missed links to the lesson that teaches it.</li>

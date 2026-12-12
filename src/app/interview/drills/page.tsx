@@ -9,6 +9,8 @@ export default function DrillsPage() {
   const groups = [
     { kind: "hld", title: "System design", blurb: "45 minutes, following the six-step framework." },
     { kind: "lld", title: "Low-level design", blurb: "45 minutes: classes, patterns, concurrency and code." },
+    { kind: "ai", title: "AI system design", blurb: "45 minutes: architecture plus context, tools, evals and safety." },
+    { kind: "debug", title: "Debugging", blurb: "15 minutes: real logs and stack traces. Find the root cause, then the fix." },
   ] as const;
 
   return (
@@ -24,7 +26,7 @@ export default function DrillsPage() {
         A real prompt, a real clock and an honest checklist. Talk through your design out loud, then see exactly which
         points you missed and where they&apos;re taught.
       </PageHeader>
-      {groups.map((g) => (
+      {groups.filter((g) => drills.some((d) => d.kind === g.kind)).map((g) => (
         <section key={g.kind} className="mb-12">
           <h2 className="text-2xl font-bold">{g.title}</h2>
           <p className="mt-1 mb-5 text-sm text-ink-500">{g.blurb}</p>

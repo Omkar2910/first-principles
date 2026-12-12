@@ -11,6 +11,9 @@ import type { Level } from "./content";
  *   ## Why are stateless services easier to scale?
  *   > round: concepts | level: mid | lessons: scaling/stateless-and-stateful-services
  *
+ * Rounds: concepts, scenario ("what happens if…"), debugging (symptom → root cause), hld, lld, behavioral.
+ * Add `| fasttrack: yes` to put a question in the fast-track set for short Q&A interviews.
+ *
  *   Model answer…
  *
  *   ### A strong answer covers
@@ -23,6 +26,8 @@ const DIR = path.join(process.cwd(), "content", "interview");
 
 export const ROUNDS = {
   concepts: "Concepts",
+  scenario: "Scenario",
+  debugging: "Debugging",
   hld: "System design",
   lld: "Low-level design",
   behavioral: "Behavioral",
@@ -37,6 +42,8 @@ export type InterviewQuestion = {
   level: Level;
   /** `track/slug` of lessons that teach the answer. */
   lessons: string[];
+  /** Part of the short "fast track" set for 1–2 round Q&A interviews (`fasttrack: yes`). */
+  fastTrack: boolean;
   /** Model answer as markdown (the meta line stripped). */
   body: string;
 };
@@ -70,6 +77,7 @@ export function getInterviewQuestions(track: string): InterviewQuestion[] {
         round: meta.round as Round,
         level: (meta.level ?? "mid") as Level,
         lessons: (meta.lessons ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+        fastTrack: meta.fasttrack === "yes",
         body: rest.join("\n").trim(),
       };
     });
